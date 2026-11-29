@@ -291,6 +291,17 @@ def main():
     assert len(occ) == 117 and all(i["instances"] and i["bounds"] and not all(abs(v) < 1e-4 for v in i["bounds"]["min"]) for i in occ), [i for i in occ if not i["bounds"]][:2]
     print(f"   exterior_-3_2_0_3: 117 occluders, {sum(len(i['instances']) for i in occ)} copies, none boxed at the origin")
 
+    # Hide distances (from REDcode, a modder's report of 2026-11-29): a cooked node's are its inner node's.
+    hid = step("sector.nodes exterior_-6_4_0_2 (hide)", lambda: len(b.call("sector.nodes", path=D + "exterior_-6_4_0_2.streamingsector")["items"]))
+    hid = b.call("sector.nodes", path=D + "exterior_-6_4_0_2.streamingsector")["items"]
+    prox = [i for i in hid if i["kind"] == "worldCookedGenericProxyMeshNode"]
+    stat = [i for i in hid if i["kind"] == "worldCookedStaticMeshNode"]
+    assert len(prox) == 682 and sum(1 for i in prox if i["hide"]["near"] > 0) == 677 and all(i["hide"]["far"] > 0 for i in prox), prox[0]
+    assert stat and all(i["hide"]["near"] == 0 and i["hide"]["far"] > 0 for i in stat), stat[0]
+    assert abs(hid[53]["hide"]["near"] - 15.5817) < 0.001 and abs(hid[53]["hide"]["far"] - 256.7429) < 0.001, hid[53]
+    assert all("hide" not in i for i in hid if i["kind"] == "worldCookedCollisionNode")
+    print(f"   exterior_-6_4_0_2: {len(prox)} proxy meshes, 677 hidden up close; entry 53 shows from {hid[53]['hide']['near']:.1f} to {hid[53]['hide']['far']:.1f} m")
+
     # cr2w inside parsed buffers (issue #24, from REDcode): an instanced mesh node's inner nodes and its transforms.
     kab = "base\\worlds\\03_night_city\\_compiled\\default\\exterior_-11_11_0_1.streamingsector"
     kdoc = b.call("cr2w.open", path=kab)["doc"]

@@ -256,7 +256,8 @@ public sealed partial class BridgeApi
     /// sector keeps for an instanced mesh's copies, <c>copies</c> the copies' mesh boxes together,
     /// <c>mesh</c> the mesh's box at the entry's place, <c>node</c> the node's own world box, <c>none</c>
     /// no box. With <c>bounds</c>, <see cref="InstanceBounds"/> holds each copy's world box, in the
-    /// order of <see cref="Instances"/>, when the mesh's box could be read.
+    /// order of <see cref="Instances"/>, when the mesh's box could be read. <see cref="Hide"/> is set
+    /// when the node, or the inner node the entry places, keeps hide distances.
     /// </summary>
     public sealed record NodeEntry(
         int Index,
@@ -273,7 +274,17 @@ public sealed partial class BridgeApi
         Bounds? Bounds,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Range = null,
         string BoundsFrom = "none",
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Bounds>? InstanceBounds = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Bounds>? InstanceBounds = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NodeHide? Hide = null);
+
+    /// <summary>
+    /// The distances, in metres, at which the game hides a mesh, as its node keeps them:
+    /// <see cref="Near"/> is <c>nearAutoHideDistance</c>, closer than which it is hidden (a proxy
+    /// mesh that stands in for detail from far; 0 for one that shows up close too), and
+    /// <see cref="Far"/> is <c>forcedAutoHideDistance</c> (<c>forceAutoHideDistance</c> on older node
+    /// classes), farther than which it is hidden. Each is null when the node has no such value.
+    /// </summary>
+    public sealed record NodeHide(float? Near, float? Far);
 
     /// <summary>
     /// With <c>ranges</c>, <see cref="BaseRange"/> is the range of entries every variant keeps (the
@@ -433,7 +444,8 @@ public sealed partial class BridgeApi
                 world,
                 ranges ? RangeOf(i) : null,
                 from,
-                copyBoxes));
+                copyBoxes,
+                node is null ? null : HideOf(node, inner)));
         }
         return ranges
             ? new SectorNodes(name, KindOf(sector.Category), sector.Level, sector.Nodes.Count, items.Count, items, warnings, (int)sector.PersisentNodeIndex, Math.Max(starts.Count, 1))
@@ -466,6 +478,37 @@ public sealed partial class BridgeApi
         }
         var (res, app) = RefAndAppearance(node);
         return (res, app, -1);
+    }
+
+    private static readonly string[] NearHideProps = ["NearAutoHideDistance"];
+    private static readonly string[] FarHideProps = ["ForcedAutoHideDistance", "ForceAutoHideDistance"];
+
+    /// <summary>
+    /// The hide distances of what an entry places: the inner node's for a cooked node (each inner
+    /// mesh has its own), else the node's. Null when it keeps neither.
+    /// </summary>
+    private static NodeHide? HideOf(worldNode node, int inner)
+    {
+        object from = node;
+        if (inner >= 0 && node is worldCookedNode cooked && InnerNodesOf(cooked) is { } list && inner < list.Count && list[inner] is { } record)
+        {
+            from = record;
+        }
+        var type = from.GetType();
+        float? Read(string[] names)
+        {
+            foreach (var name in names)
+            {
+                if (type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance)?.GetValue(from) is CFloat f)
+                {
+                    return f;
+                }
+            }
+            return null;
+        }
+        var near = Read(NearHideProps);
+        var far = Read(FarHideProps);
+        return near is null && far is null ? null : new NodeHide(near, far);
     }
 
     /// <summary>The inner nodes WolvenKit read from a cooked node's buffer, whatever the node type.</summary>
