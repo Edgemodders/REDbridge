@@ -183,7 +183,13 @@ s = (await b.call('window.state')).result;
 found = (await b.call('window.find', { class: cls, pid: target.pid })).result;
 ok(s.hung && found.owner === 0, 'a window that does not answer is hung, its owner cleared', `hung ${s.hung}, owner ${found.owner}`);
 ok(b.notes.slice(beforeHang).some((n) => n.method === 'window.hung'), 'window.hung sent');
-await sleep(3500);
+// The release key while it does not answer (REDcode's ask on #22): the docking thread hears it,
+// not the window's. This docking uses the default key, Ctrl+Alt+Backspace.
+const beforeHungKey = b.notes.length;
+execFileSync('powershell', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^%{BACKSPACE}')"]);
+await sleep(600);
+ok(b.notes.slice(beforeHungKey).some((n) => n.method === 'window.released'), 'the release key works while the window does not answer');
+await sleep(2300);
 s = (await b.call('window.state')).result;
 found = (await b.call('window.find', { class: cls, pid: target.pid })).result;
 ok(!s.hung && found.owner !== 0, 'answering again: owned again', `hung ${s.hung}, owner ${found.owner}`);
