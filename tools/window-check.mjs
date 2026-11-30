@@ -139,14 +139,29 @@ await sleep(600);
 const released = b.notes.slice(beforeKey).find((n) => n.method === 'window.released');
 ok(!!released, 'window.released on the release key', JSON.stringify(released?.params ?? null));
 
+// #26: window.reclip, and a size change of the window clears its region and sets it again.
+ok((await b.call('window.reclip', { holdMs: 150 })).result === true, 'window.reclip answers true while docked');
+await sleep(600);
+s = (await b.call('window.state')).result;
+ok(s.shown, 'shown again after window.reclip\'s hold');
+target.send({ shrink: true });
+await sleep(900);
+ok(b.log.some((l) => /window: the window's size changed .* its region is cleared and set again/.test(l)), 'a size change clears the region and sets it again', b.log.filter((l) => /size changed/.test(l)).join(' | '));
+s = (await b.call('window.state')).result;
+ok(s.shown, 'and the window shows after it');
+target.send({ unshrink: true }); // back, for the undock's check of the client size
+await sleep(900);
+
 // Undock: owner and region cleared, the frame put back around the same client area.
 const at = (await b.call('window.find', { class: cls, pid: target.pid })).result;
 const und = (await b.call('window.undock')).result;
 ok(und && !und.docked && und.ended === 'undocked', 'window.undock', JSON.stringify(und?.ended));
+ok((await b.call('window.reclip')).result === false, 'window.reclip answers false with nothing docked');
 await sleep(200);
 const after = (await b.call('window.find', { class: cls, pid: target.pid })).result;
 ok(after.owner === 0, 'owner cleared');
-ok((BigInt(after.style) & 0xC00000n) !== 0n && after.clientWidth === framedClient.w && after.clientHeight === framedClient.h, 'the frame is back, with the same client size', `${after.style} ${after.clientWidth}x${after.clientHeight}`);
+// The client size it had docked (the #26 step above resized it, and Electron's scaled units may bring it back a pixel off).
+ok((BigInt(after.style) & 0xC00000n) !== 0n && after.clientWidth === at.clientWidth && after.clientHeight === at.clientHeight, 'the frame is back, with the same client size', `${after.style} ${after.clientWidth}x${after.clientHeight} vs ${at.clientWidth}x${at.clientHeight}`);
 ok(after.rect.x <= at.rect.x && after.rect.y <= at.rect.y && after.rect.x + after.rect.width >= at.rect.x + at.rect.width, 'the frame goes round where the window was', `${JSON.stringify(after.rect)} round ${JSON.stringify(at.rect)}`);
 
 // Dock again with an inset at the bottom: centred in the webview less the inset.

@@ -23,6 +23,9 @@ app.whenReady().then(() => {
     for (; done < lines.length; done++) {
       const m = JSON.parse(lines[done]);
       if (m.move) win.setPosition(m.move[0], m.move[1]);
+      // The game picking another resolution (#26), in Electron's own (scaled) units, and back.
+      if (m.shrink) { win.origSize = win.getContentSize(); win.setContentSize(win.origSize[0] - 20, win.origSize[1] - 15); }
+      if (m.unshrink && win.origSize) win.setContentSize(win.origSize[0], win.origSize[1]);
       if (m.page) page(m.page);
       if (m.quit) app.quit();
       if (m.hang) { const end = Date.now() + m.hang; while (Date.now() < end) { /* the main thread stops answering */ } }

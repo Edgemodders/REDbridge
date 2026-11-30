@@ -55,10 +55,41 @@ public sealed partial class BridgeApi
             throw new PlatformNotSupportedException("The window methods are for Windows only");
         }
         // Rectangles in real pixels, as UI Automation gives the webview's when the process is DPI aware.
+        // Per monitor (v2): with monitors at different scales, a system-aware reading flips by the
+        // scales' ratio (REDcode's helper read sizes off by exactly 2x, #26).
         if (Interlocked.Exchange(ref _dpiSet, 1) == 0 && !Win.SetProcessDpiAwarenessContext(Win.PerMonitorAwareV2))
         {
+            var error = Marshal.GetLastWin32Error();
             Win.SetProcessDPIAware();
+            _host.Log.Warning($"window: per-monitor DPI awareness for the process was refused (error {error}; 5 means it was already set); " +
+                "each window call sets it for its own thread instead, and the docking thread has its own");
         }
+        // Also for this call's thread, whatever the process's awareness is: its reads are then per monitor.
+        Win.SetThreadDpiAwarenessContext(Win.PerMonitorAwareV2);
+    }
+
+    /// <summary>
+    /// Clears the docked window's region at once and sets it again after <paramref name="holdMs"/>
+    /// (100 by default), as hiding and showing REDcode's Game view tab does. Call it just before the
+    /// game changes its resolution: a size change made while the region was set did not always show
+    /// at the new size (REDcode's R5 and R6, #26). A change of the game's client size does the same
+    /// by itself. False when no window is docked.
+    /// </summary>
+    [JsonRpcMethod("window.reclip")]
+    public bool WindowReclip(int holdMs = 100)
+    {
+        RequireWindows();
+        WindowDocker? docker;
+        lock (_dockLock)
+        {
+            docker = _docker;
+        }
+        if (docker is null)
+        {
+            return false;
+        }
+        docker.Reclip(Math.Clamp(holdMs, 0, 2000));
+        return true;
     }
 
     /// <summary>
@@ -254,6 +285,14 @@ public sealed partial class BridgeApi
         private bool _hung;
         private long _unclipUntil;
         private long? _frameStyle; // the style the frame was taken off, put back at undock
+        // #26: the region is cleared (empty) until this tick count, then set again; the client size
+        // last seen, so a change of it does the same.
+        private long _reclipUntil;
+        private (int W, int H)? _clientSize;
+        private bool _reclipHeld;
+
+        /// <summary>Clears the region now and sets it again after <paramref name="holdMs"/> (window.reclip).</summary>
+        public void Reclip(int holdMs) => Interlocked.Exchange(ref _reclipUntil, Environment.TickCount64 + holdMs);
 
         public WindowDocker(BridgeHost host, string cls, IntPtr game, IntPtr owner, string webview, HotKey key, WinInset inset)
         {
@@ -485,6 +524,32 @@ public sealed partial class BridgeApi
             {
                 Win.SetWindowLongPtr(_game, Win.GwlpHwndParent, _owner);
             }
+
+            // The game changed its size (a resolution pick): clear the region for a moment and set it
+            // again, as window.reclip does. A size change with the region set did not always show at
+            // the new size until the region was cleared and set again (REDcode's R5 and R6, #26).
+            if (_clientSize is { } seen && seen != (gw, gh))
+            {
+                _host.Log.Info($"window: the window's size changed ({seen.W}x{seen.H} to {gw}x{gh}); its region is cleared and set again");
+                Reclip(100);
+            }
+            _clientSize = (gw, gh);
+            if (Environment.TickCount64 < Interlocked.Read(ref _reclipUntil))
+            {
+                if (!_reclipHeld)
+                {
+                    Win.SetWindowRgn(_game, Win.CreateRectRgn(0, 0, 0, 0), true);
+                    _region = null; // set again on the first tick after the hold
+                    _reclipHeld = true;
+                }
+                lock (_stateLock)
+                {
+                    _windowRect = new WinRect(place.L, place.T, place.R - place.L, place.B - place.T);
+                }
+                NoteFocus(Win.GetForegroundWindow());
+                return;
+            }
+            _reclipHeld = false;
 
             var whole = Win.IsIconic(_owner) ? null : ReadWebview();
             // The part of the webview the window may use: less the inset.
@@ -762,7 +827,7 @@ public sealed partial class BridgeApi
 
         public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
 
-        [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string? cls, string? title);

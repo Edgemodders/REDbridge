@@ -16,7 +16,12 @@ How to keep it:
 
 ### New
 
-- **A self-contained build for Linux under Proton**: each release now carries `REDbridge-<version>-win-x64-selfcontained.zip` beside the usual zip. It is the same bridge with .NET 10 inside, for a Proton or Wine prefix, where .NET cannot be installed. REDnode's Get REDbridge takes it under Proton. REDcode, EDGEdeck and REDnode on Windows still take the usual `-win-x64.zip`. Under Proton in the game's prefix the whole probe passes. The route and every run are in https://github.com/Edgemodders/REDbridge/blob/main/docs/linux.md. No change to the bridge's code.
+- **A self-contained build for Linux under Proton**: each release now carries `REDbridge-<version>-win-x64-selfcontained.zip` beside the usual zip. It is the same bridge with .NET 10 inside, for a Proton or Wine prefix, where .NET cannot be installed. REDnode's Get REDbridge takes it under Proton. REDcode, EDGEdeck and REDnode on Windows still take the usual `-win-x64.zip`. Under Proton in the game's prefix the whole probe passes. The route and every run are in https://github.com/Edgemodders/REDbridge/blob/main/docs/linux.md.
+- **`window.reclip`** (issue #26: https://github.com/Edgemodders/REDbridge/issues/26), for REDcode's Game view: it clears the docked game window's region at once and sets it again after `holdMs` (100 by default), as hiding and showing the Game view tab does. Call it just before the game changes its resolution: a size change made while the region was set did not always show at the new size. A change of the game window's size now does the same by itself.
+
+### Fixed
+
+- The window methods read sizes per monitor on every call's thread, not only on the docking thread, and say in the log when Windows refuses per-monitor DPI awareness for the process (it then fell back to system awareness with no word). With monitors at different scales, a system-aware reading is off by the scales' ratio (issue #26).
 
 ## 0.21.0 (2026-11-29)
 
