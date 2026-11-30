@@ -12,7 +12,7 @@ title: Linux
 
 - REDnode runs inside the game, so under Proton it already starts `REDbridge.exe` in the game's Wine prefix.
 - REDcode and EDGEdeck are TypeScript in VS Code, which runs natively on Linux. Only REDbridge would run under Wine, started by them through Proton's `wine`.
-- DirectXTexNet may run under Wine, which would give textures without L2. Unverified, and the deciding question.
+- DirectXTexNet runs under Wine 11 (first run, below): textures to and from PNG and `.xbm` work, with no L2. Not yet checked under Proton or in the game.
 
 ### The self-contained build
 
@@ -57,7 +57,30 @@ EDGEdeck and REDnode's install code have not been read for this yet.
 7. `keys.*` with `--keys` (Wine's DPAPI).
 8. REDnode's **Get REDbridge** installs into the prefix.
 
-**On the Linux dev PC (2026-11-29):** no Wine, no .NET SDK. Steam is the Flatpak (`~/.var/app/com.valvesoftware.Steam`); its library has `Cyberpunk 2077` and `Proton - Experimental` folders and a `compatdata/1091500` prefix, but all three were empty, so the game and Proton are not downloaded.
+### First run under Wine (2026-11-29)
+
+| | |
+|---|---|
+| Build | REDbridge 0.21.0 (the `proton` branch), `dotnet publish -c Release -r win-x64 --self-contained true` **on Linux** (.NET SDK 10.0.404), 168 MB, every file the Windows build check lists present |
+| Wine | 11.0, the Flatpak `org.winehq.Wine` `stable-26.08`, its own prefix, nothing installed in it |
+| Check | `tools/wine-check.py`, no game |
+
+| Method | Under Wine |
+|---|---|
+| Start, `bridge.info` | Works: 6 s the first time (the prefix is made), 1.2 s after |
+| `hash.fnv1a64` | Works, the same hash as Python's FNV-1a 64 |
+| `texture.imageToPng` (TGA and PNG in) | **Works.** It goes through WolvenKit's `RedImage` and DirectXTexNet, the type that failed on native Linux |
+| Paths | `Z:\...`, `Z:/...` and a plain `/mnt/...` all work in; answers come back as `Z:\...` |
+| `project.import` of a PNG with `color`, `normal`, `grayscale` | **Works:** `.xbm` files with `TCM_QualityColor`, `TCM_Normalmap`, `TCM_QualityR` and mipmaps |
+| `texture.fileToPng` of those `.xbm` files, `cr2w.fileToJson` | Work |
+| `project.pack` of the `.xbm` files, `archive.openMod` of the archive | Work: 3 files listed back with their names |
+| `keys.set`, `keys.get` with `--keys` (scratch store) | Work. The file holds Wine's DPAPI blob (`Wine Crypt3` in its header), so a key stored under Wine reads only under Wine, not on Windows |
+
+The log says "Oodle couldn't be loaded. Using Kraken.dll instead" at each pack: with no game folder there is no game Oodle. Whether a game folder under Wine gives Oodle is unverified.
+
+**Not yet tried:** anything that needs the game (archives, TweakDB, sectors, mesh and glTF export), real Proton and the game's prefix, `sound.importWavs`, and the game loading an archive or a texture made under Wine. Under Wine textures look solved, so L2 is not needed for this route.
+
+**On the Linux dev PC (2026-11-29), before the run above:** no Wine, no .NET SDK (both since installed, see [dev setup](dev-setup.html), section 7). Steam is the Flatpak (`~/.var/app/com.valvesoftware.Steam`); its library has `Cyberpunk 2077` and `Proton - Experimental` folders and a `compatdata/1091500` prefix, but all three were empty, so the game and Proton are not downloaded.
 
 ## The spike
 
