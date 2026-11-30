@@ -112,3 +112,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v${VERSION}" "${ZIP}" --target "${GITHUB_SHA}" --title "REDbridge ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md"
+
+  # Runs beside the zip above: the same bridge with .NET inside it, for Proton and Wine
+  # (docs/linux.md), as REDbridge-<version>-win-x64-selfcontained.zip. Kept as the run's artifact
+  # only, not attached to the release, until it has passed under Proton. The name must not end in
+  # win-x64.zip: REDcode, EDGEdeck and REDnode take the first asset matching /win-x64\.zip$/.
+  selfcontained:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: The version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/REDbridge/REDbridge.csproj)
+          test -n "${version}" || { echo "::error::No <Version> in src/REDbridge/REDbridge.csproj"; exit 1; }
+          echo "ZIP=dist/REDbridge-${version}-win-x64-selfcontained.zip" >> "$GITHUB_ENV"
+
+      - run: dotnet publish src/REDbridge/REDbridge.csproj -c Release -r win-x64 --self-contained true -o out -v q
+
+      - name: The output has what the bridge needs at run time, .NET included
+        run: |
+          for f in REDbridge.exe coreclr.dll hostfxr.dll DirectXTexNet.dll lib/texconv.dll kraken.dll wwtools.dll opus-tools/opusdec.exe Resources/soundEvents.json; do
+            test -f "out/$f" || { echo "::error::$f is missing from the self-contained output"; exit 1; }
+          done
+          grep -q DirectXTexNet out/REDbridge.deps.json || { echo "::error::DirectXTexNet is not in REDbridge.deps.json, so texture conversion would fail to load it"; exit 1; }
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path out/* -DestinationPath $env:ZIP
+          Write-Output "$((Get-Item $env:ZIP).Length) bytes"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: REDbridge-zip-selfcontained
+          path: dist/REDbridge-*-win-x64-selfcontained.zip
+          if-no-files-found: error
