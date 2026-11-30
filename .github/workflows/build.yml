@@ -30,3 +30,24 @@ jobs:
             test -f "$out/$f" || { echo "::error::$f is missing from the build output"; exit 1; }
           done
           grep -q DirectXTexNet "$out/REDbridge.deps.json" || { echo "::error::DirectXTexNet is not in REDbridge.deps.json, so texture conversion would fail to load it"; exit 1; }
+
+  # The same bridge with .NET inside it, for Proton and Wine, where no .NET 10 is installed in the
+  # prefix (docs/linux.md). Runs beside the build above.
+  selfcontained:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - run: dotnet publish src/REDbridge/REDbridge.csproj -c Release -r win-x64 --self-contained true -o out -v q
+
+      - name: The output has what the bridge needs at run time, .NET included
+        shell: bash
+        run: |
+          for f in REDbridge.exe coreclr.dll hostfxr.dll DirectXTexNet.dll lib/texconv.dll kraken.dll wwtools.dll opus-tools/opusdec.exe Resources/soundEvents.json; do
+            test -f "out/$f" || { echo "::error::$f is missing from the self-contained output"; exit 1; }
+          done
+          grep -q DirectXTexNet out/REDbridge.deps.json || { echo "::error::DirectXTexNet is not in REDbridge.deps.json, so texture conversion would fail to load it"; exit 1; }

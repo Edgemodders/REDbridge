@@ -4,7 +4,120 @@ title: Linux
 
 # REDbridge on Linux
 
-**Status: a future task, not scheduled.** The owner wants it (2026-11-06). A spike that day found that most of REDbridge runs on Linux with no code changes. Textures are the blocker.
+**Status: being explored on the `proton` branch (2026-11-29).** The owner wants it (2026-11-06). A spike that day found that most of a native Linux build runs with no code changes, and textures are the blocker. The first route now tried is the Windows build under Proton or Wine ([below](#proton-the-windows-build-under-wine)); the native build (L1 to L3) is the fallback.
+
+## Proton: the Windows build under Wine
+
+**Decided 2026-11-29: try this first.** One Windows build for every client, run under Wine on Linux:
+
+- REDnode runs inside the game, so under Proton it already starts `REDbridge.exe` in the game's Wine prefix.
+- REDcode and EDGEdeck are TypeScript in VS Code, which runs natively on Linux. Only REDbridge would run under Wine, started by them through Proton's `wine`.
+- DirectXTexNet runs under Wine 11 and Proton 11 (below): textures to and from PNG and `.xbm` work, with no L2. The whole probe passes under both against the game. Not yet checked: the game loading what it makes.
+
+### The self-contained build
+
+`REDbridge-<version>-win-x64-selfcontained.zip`: `dotnet publish -r win-x64 --self-contained true`, with .NET inside, so no .NET 10 has to be installed in a prefix. Built beside the usual zip in `build.yml` and `release.yml` (job `selfcontained`). **Since 2026-11-29 (the owner's go) a release carries both zips:** `release.yml`'s `release` job waits for both builds and attaches both. Its name must not end in `win-x64.zip`: REDcode (`bridgeUpdater.ts`), EDGEdeck and REDnode on Windows (`bridge-install.js`) take the first release asset matching `/win-x64\.zip$/`; REDnode under Proton takes `/win-x64-selfcontained\.zip$/` (REDnode's `proton` branch).
+
+What it holds beyond the usual zip (0.21.0, built on Linux): 270 files and 168 MB unpacked against 104 files and 122 MB. The extra 189 files (about 101 MB) are the .NET 10 runtime: its engine (`coreclr.dll`, `clrjit.dll`, `hostfxr.dll`, `hostpolicy.dll`, `System.Private.CoreLib.dll` and the rest), 165 `System.*` and 6 `Microsoft.*` libraries, and `msquic.dll`. The usual zip's SQLite builds for 21 other platforms (`runtimes/`) are left out; the Windows x64 SQLite and ClearScript V8 sit at the root.
+
+### Which prefix
+
+The game's own Proton prefix, `steamapps/compatdata/1091500/pfx`, run with Proton's `wine` and `WINEPREFIX` set to it. Then REDbridge started from VS Code and the one REDnode starts in the game share one `%LOCALAPPDATA%\REDnode\bridge` install, one key store (`%APPDATA%\Edgemodders\keys`) and one sector cache (`%LOCALAPPDATA%\REDbridge\cache`).
+
+### Paths
+
+Every prefix maps `Z:` to `/`, so `Z:\home\you\proj` is `/home/you/proj`. A client on Linux would translate disk paths only (depot paths such as `base\...` stay as they are):
+
+| Direction | Change |
+|---|---|
+| To REDbridge | Put `Z:` before the Linux path. .NET under Wine should take forward slashes (`Z:/home/you/proj`); with REDbridge's working folder on `Z:`, a plain `/home/you/proj` may resolve there too. Both unverified |
+| From REDbridge | Drop `Z:` and turn `\` into `/` |
+
+Extra drive letters (a symlink in `<prefix>/dosdevices/`, such as `g:` to the game folder) are a fallback only if long `Z:\` paths or Windows-layout checks cause trouble.
+
+### What the clients would need (REDcode, as read on 2026-11-29)
+
+| Where | Now | Under Wine |
+|---|---|---|
+| `bridgeClient.ts` spawn | Starts `REDbridge.exe` | Start it through Proton's `wine` with `WINEPREFIX`; translate paths |
+| `bridgeUpdater.ts` unzip | PowerShell `Expand-Archive` | An unzip that works on Linux |
+| `bridgeUpdater.ts` running bridges | `Get-CimInstance`; already skipped off Windows | Unchanged |
+| `bridgeUpdater.ts` .NET check | `dotnet --list-runtimes` | Not needed with the self-contained build |
+| `library.ts` game version | PowerShell `VersionInfo` | Another way, or the fallback |
+| `gameView.ts` | Windows only already | Unchanged |
+
+EDGEdeck and REDnode's install code have not been read for this yet.
+
+### Checks to run under Proton
+
+1. The self-contained `REDbridge.exe` starts in the game's prefix and answers `bridge.info`.
+2. `texture.*` and image imports (DirectXTexNet under Wine).
+3. `tools/linux-check.py` or the probe through Wine against the Steam install, compared with Windows.
+4. Disk paths: `Z:\...`, `Z:/...` and plain `/...` in and out.
+5. `project.pack`'s archive loads in the game under Proton.
+6. `sound.importWavs` (`opusenc.exe` under Wine).
+7. `keys.*` with `--keys` (Wine's DPAPI).
+8. REDnode's **Get REDbridge** installs into the prefix.
+
+### First run under Wine (2026-11-29)
+
+| | |
+|---|---|
+| Build | REDbridge 0.21.0 (the `proton` branch), `dotnet publish -c Release -r win-x64 --self-contained true` **on Linux** (.NET SDK 10.0.404), 168 MB, every file the Windows build check lists present |
+| Wine | 11.0, the Flatpak `org.winehq.Wine` `stable-26.08`, its own prefix, nothing installed in it |
+| Check | `tools/wine-check.py`, no game |
+
+| Method | Under Wine |
+|---|---|
+| Start, `bridge.info` | Works: 6 s the first time (the prefix is made), 1.2 s after |
+| `hash.fnv1a64` | Works, the same hash as Python's FNV-1a 64 |
+| `texture.imageToPng` (TGA and PNG in) | **Works.** It goes through WolvenKit's `RedImage` and DirectXTexNet, the type that failed on native Linux |
+| Paths | `Z:\...`, `Z:/...` and a plain `/mnt/...` all work in; answers come back as `Z:\...` |
+| `project.import` of a PNG with `color`, `normal`, `grayscale` | **Works:** `.xbm` files with `TCM_QualityColor`, `TCM_Normalmap`, `TCM_QualityR` and mipmaps |
+| `texture.fileToPng` of those `.xbm` files, `cr2w.fileToJson` | Work |
+| `project.pack` of the `.xbm` files, `archive.openMod` of the archive | Work: 3 files listed back with their names |
+| `keys.set`, `keys.get` with `--keys` (scratch store) | Work. The file holds Wine's DPAPI blob (`Wine Crypt3` in its header), so a key stored under Wine reads only under Wine, not on Windows |
+
+The log says "Oodle couldn't be loaded. Using Kraken.dll instead" at each pack: with no game folder there is no game Oodle. Whether a game folder under Wine gives Oodle is unverified.
+
+### The probe against the game, under Wine and under Proton (2026-11-29)
+
+The game (Steam build 26161058, game 2.5) installed through the Steam Flatpak. `tools/probe.py` ran in full, exit 0, with the same build as above:
+
+| | Wine 11.0 Flatpak, its own prefix | Proton Experimental 11.0 (20261123b), the game's prefix |
+|---|---|---|
+| Result | Passed, 68.4 s | Passed, 109.1 s |
+| Game loaded | 57 archives, 592,071 files in 5.4 s, **the game's Oodle** (no Kraken) | The same |
+| TweakDB | 14.8 s | 14.4 s |
+| Exports | Real folders: no file name with a backslash in 46 files (the native build's L1 fault does not happen) | The same |
+
+The last Windows probe took 52.5 s. Everything in the probe passed: archives, CR2W round trips, documents, `texture.toPng`, texture imports with every preset, mesh info, sector find, nodes and build (V's door with its proxy, 39 s the first time, then cached in the prefix's `%LOCALAPPDATA%\REDbridge\cache`), TweakDB, on-screen texts and spoken lines, mesh, entity and animation exports, `.anims` imports, `anims.sync`.
+
+The probe needed two changes, both a client's work on Linux, not the bridge's: answers' `Z:\...` paths turned back into Linux paths (`from_wine`), and project-relative answers such as `source\resources\probe.archive.xl` joined with `/` (`local`). REDcode and EDGEdeck need the same two.
+
+### Starting REDbridge with Proton
+
+Proton Experimental 11's wine needs glibc 2.38, and the dev PC's Pop!_OS 22.04 has 2.35. Do not upgrade the system glibc. What was tried:
+
+| How | Result |
+|---|---|
+| `proton run REDbridge.exe` on the host | `GLIBC_2.38 not found` |
+| Steam Linux Runtime 4's `_v2-entry-point --verb=run -- proton run REDbridge.exe`, in the Steam Flatpak | Starts, but no answer: `proton run` goes through Proton's `steam.exe` (unverified that it drops stdio, but nothing came back), and the bridge hung |
+| `_v2-entry-point --verb=run -- <Proton>/files/bin/wine REDbridge.exe` | Starts and loads the game, then stdin is closed at once ("Client disconnected"): the runtime's container, started from the Flatpak, passes no stdin |
+| **Proton's wine in the Steam Flatpak, no runtime container** | **Works.** The Flatpak's runtime has glibc 2.44 |
+
+```sh
+S=~/.var/app/com.valvesoftware.Steam/.local/share/Steam
+flatpak run --env=WINEPREFIX="$S/steamapps/compatdata/1091500/pfx" --env=WINEDEBUG=-all \
+  --cwd=<bridge dir> --command="$S/steamapps/common/Proton - Experimental/files/bin/wine" \
+  com.valvesoftware.Steam <bridge dir>/REDbridge.exe [--game <Linux path>]
+```
+
+The Steam Flatpak sees `/mnt` and its own folders. A bridge or project elsewhere needs `flatpak override --user --filesystem=<path> com.valvesoftware.Steam`. With Steam installed natively rather than as a Flatpak, the same command without `flatpak run` should need a host glibc of 2.38 or later, or Steam Linux Runtime with stdin; unverified.
+
+**Not yet tried:** `sound.importWavs`, a mesh export with materials and their images (the probe exports with `meshMaterials: false`), the game loading an archive or a texture made under Wine or Proton, REDnode's Get REDbridge inside the prefix, and the bridge running while the game runs in the same prefix. Under Wine and Proton textures work, so L2 is not needed for this route.
+
+**On the Linux dev PC (2026-11-29), before the run above:** no Wine, no .NET SDK (both since installed, see [dev setup](dev-setup.html), section 7). Steam is the Flatpak (`~/.var/app/com.valvesoftware.Steam`); its library has `Cyberpunk 2077` and `Proton - Experimental` folders and a `compatdata/1091500` prefix, but all three were empty, so the game and Proton are not downloaded.
 
 ## The spike
 
@@ -65,6 +178,6 @@ Each tool needs: pick the zip for the platform, the executable's name, a .NET lo
 ## Open questions
 
 - **What is Linux for?** Automated checks and servers need only L1. Modders on Linux using EDGEdeck or REDcode need all three, since EDGEmat and texture previews depend on textures.
-- **REDnode under Proton:** its plugin and host run inside the game's Windows environment, so it may want the Windows build rather than this one. Whether that build runs there is untested.
+- **REDnode under Proton:** its plugin and host run inside the game's Windows environment, so it wants the Windows build rather than this one. Whether that build runs there is untested; see [Proton](#proton-the-windows-build-under-wine).
 - **Self-contained or not:** 148 MB with .NET inside, against asking players to install .NET 10.
 - **Does the game accept Kraken's output?** The Windows build reads it, but the game has not tried it.

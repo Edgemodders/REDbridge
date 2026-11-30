@@ -142,3 +142,27 @@ The site at https://edgemodders.github.io/REDbridge/ is built by `.github/workfl
 | `docs/assets/brand/social.png` | Upload by hand in Settings > General > Social preview |
 | `docs/assets/brand/icon.png` | Site and app icon |
 | `docs/assets/brand/badges/*.svg` | README badges. Edit the list in `tools/brand/badges.py` |
+
+## 7. Linux dev PC (the `proton` branch)
+
+For trying the Windows build under Wine and Proton ([Linux](linux.html)). Set up on 2026-11-29 on Pop!_OS 22.04 (x86_64), with no root used.
+
+| Tool | Version used | Install |
+|---|---|---|
+| Git, Node.js, Python | 2.34.1, 20.18.1, 3.10.12 | Already present |
+| .NET SDK | 10.0.404 | Per-user in `~/.dotnet`, about 770 MB, see below |
+| Wine, with winetricks | 11.0 | User Flatpak `org.winehq.Wine`, branch `stable-26.08` |
+| Steam | Flatpak | Already present (`~/.var/app/com.valvesoftware.Steam`). The game and Proton - Experimental are installed from Steam itself |
+| GitHub CLI (`gh`) | 2.106.0 | Per-user in `~/.local/bin`, from its release tarball (checksum checked). Signed in as CyberbuildsAI with `gh auth login -h github.com -p https -w`, then `gh auth refresh -h github.com -s workflow` (pushing changes to `.github/workflows/` needs the `workflow` scope) and `gh auth setup-git` so git pushes through it |
+
+```bash
+d=$(mktemp -d); curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$d/dotnet-install.sh"
+bash "$d/dotnet-install.sh" --channel 10.0 --install-dir ~/.dotnet
+~/.dotnet/dotnet --list-sdks
+
+flatpak install --user -y flathub app/org.winehq.Wine/x86_64/stable-26.08
+flatpak run org.winehq.Wine --version
+flatpak run --command=winetricks org.winehq.Wine --version
+```
+
+The install script does not put `~/.dotnet` on `PATH`. `tools/dotnet.mjs` (the npm scripts) finds it with `DOTNET_ROOT=~/.dotnet` set for the command, as on Windows. Ubuntu 22.04's own `wine` package is 6.0, too old to be worth trying for .NET 10; WineHQ's apt repository needs root, so the Flatpak is used instead. The Flatpak's Wine sees only the XDG folders (Documents, Desktop, Downloads and so on), not the checkout or the Steam Flatpak's library, until those are granted with `flatpak override --user --filesystem=<path> org.winehq.Wine`.

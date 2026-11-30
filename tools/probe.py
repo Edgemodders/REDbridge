@@ -27,6 +27,23 @@ def write_png(path, size=256):
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+def local(relative):
+    """A path the bridge answers relative to a project (source\\archive\\...), for this system's os.path."""
+    return relative.replace("\\", os.sep)
+
+
+def from_wine(value):
+    """A bridge under Wine answers disk paths as Z:\\..., Wine's drive for /. Off Windows, turn them back
+    into Linux paths (docs/linux.md, Paths). Depot paths such as base\\... have no drive and stay as they are."""
+    if isinstance(value, str):
+        return value[2:].replace("\\", "/") if value[:3] in ("Z:\\", "z:\\") else value
+    if isinstance(value, list):
+        return [from_wine(v) for v in value]
+    if isinstance(value, dict):
+        return {k: from_wine(v) for k, v in value.items()}
+    return value
+
+
 class Bridge:
     def __init__(self, exe, game):
         exe = os.path.abspath(exe)
@@ -49,7 +66,7 @@ class Bridge:
         msg = json.loads(self.p.stdout.read(int(headers["content-length"])))
         if "error" in msg:
             raise RuntimeError(f"{method}: {msg['error'].get('message')}")
-        return msg["result"]
+        return from_wine(msg["result"]) if os.name != "nt" else msg["result"]
 
     def close(self):
         self.p.stdin.close()
@@ -415,7 +432,7 @@ def main():
     with open(os.path.join(lines_project, "source", "resources", "probe.archive.xl"), "w", encoding="utf-8", newline="\n") as f:
         f.write("# kept as it is\nlocalization:\n  onscreens:\n    en-us: probe\\localization\\en-us.json\n")
     made = step("loc.newLinesFile", lambda: b.call("loc.newLinesFile", projectDir=lines_project, modName="Probe Lines", language="en-us"))
-    xl_text = open(os.path.join(lines_project, made["xl"]), encoding="utf-8").read()
+    xl_text = open(os.path.join(lines_project, local(made["xl"])), encoding="utf-8").read()
     assert made["created"] and made["xlWritten"] and "  subtitles:\n    en-us: probe_lines\\localization\\en-us\\subtitles\\probe_lines.json" in xl_text and xl_text.startswith("# kept as it is\n"), xl_text
     assert not b.call("loc.newLinesFile", projectDir=lines_project, modName="Probe Lines", language="en-us")["created"]
     # The project's own entry for a game stringId wins: copy the game file's entry into the project file with new text.
@@ -425,7 +442,7 @@ def main():
     mine = next(e for e in entries if str(e["stringId"]) == target["stringId"])
     mine["femaleVariant"] = mine["maleVariant"] = "REDbridge probe line"
     game_json["Data"]["RootChunk"]["root"]["Data"]["entries"] = [mine]
-    b.call("cr2w.fromJson", outFile=os.path.join(lines_project, made["file"]), json=json.dumps(game_json))
+    b.call("cr2w.fromJson", outFile=os.path.join(lines_project, local(made["file"])), json=json.dumps(game_json))
     over = step("loc.lines with projectDir", lambda: b.call("loc.lines", stringIds=[target["stringId"]], language="en-us", projectDir=lines_project)[0])
     assert over["male"] == "REDbridge probe line" and over["source"] == "project" and over["voice"] == target["voice"], over
     hit = b.call("loc.searchLines", query="redbridge probe", language="en-us", projectDir=lines_project)
@@ -477,7 +494,7 @@ def main():
         b.call("archive.extract", path=p, outFile=os.path.join(arc, p))
 
     def glb_json(rel):
-        with open(os.path.join(raw, rel), "rb") as f:
+        with open(os.path.join(raw, local(rel)), "rb") as f:
             data = f.read()
         return json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
 
@@ -541,7 +558,7 @@ def main():
     assert abs(back["duration"] - original["duration"]) < 0.05 and back["rootMotion"], back
     new_glb = os.path.join(raw, "probe", "probe_land.anims.glb")
     os.makedirs(os.path.dirname(new_glb), exist_ok=True)
-    shutil.copyfile(one_glb, new_glb)
+    shutil.copyfile(os.path.join(raw, local(clip + ".glb")), new_glb)
     try:
         b.call("project.import", file=new_glb, rawDir=raw, archiveDir=arc)
         raise AssertionError("a new .anims with no rig or template was accepted")
@@ -588,7 +605,7 @@ def main():
 
     def root_times(rel, name):
         j = glb_json(rel)
-        with open(os.path.join(raw, rel), "rb") as f:
+        with open(os.path.join(raw, local(rel)), "rb") as f:
             data = f.read()
         bin_ = data[20 + struct.unpack_from("<I", data, 12)[0] + 8:]
         a = next(x for x in j["animations"] if x["name"] == name)
@@ -620,7 +637,7 @@ def main():
     r = step("project.export SIMD clip with sync joints", lambda: b.call("project.export", file=os.path.join(arc, player_set), archiveDir=arc, rawDir=raw, options={"animations": [fpp]}))
     pj_rel = next(w for w in r["written"] if w.endswith(".glb"))
     pj = glb_json(pj_rel)
-    with open(os.path.join(raw, pj_rel), "rb") as f:
+    with open(os.path.join(raw, local(pj_rel)), "rb") as f:
         pdata = f.read()
     pbin = pdata[20 + struct.unpack_from("<I", pdata, 12)[0] + 8:]
 
