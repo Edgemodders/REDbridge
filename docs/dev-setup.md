@@ -153,6 +153,7 @@ For trying the Windows build under Wine and Proton ([Linux](linux.html)). Set up
 | .NET SDK | 10.0.404 | Per-user in `~/.dotnet`, about 770 MB, see below |
 | Wine, with winetricks | 11.0 | User Flatpak `org.winehq.Wine`, branch `stable-26.08` |
 | Steam | Flatpak | Already present (`~/.var/app/com.valvesoftware.Steam`). The game and Proton - Experimental are installed from Steam itself |
+| GitHub CLI (`gh`) | 2.106.0 | Per-user in `~/.local/bin`, from its release tarball (checksum checked). Signed in as CyberbuildsAI with `gh auth login -h github.com -p https -w`, then `gh auth refresh -h github.com -s workflow` (pushing changes to `.github/workflows/` needs the `workflow` scope) and `gh auth setup-git` so git pushes through it |
 
 ```bash
 d=$(mktemp -d); curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$d/dotnet-install.sh"
