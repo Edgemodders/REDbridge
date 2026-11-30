@@ -16,7 +16,9 @@ title: Linux
 
 ### The self-contained build
 
-`REDbridge-<version>-win-x64-selfcontained.zip`: `dotnet publish -r win-x64 --self-contained true`, with .NET inside, so no .NET 10 has to be installed in a prefix. Built beside the usual zip in `build.yml` and `release.yml` (job `selfcontained`), and kept as the run's artifact only, not attached to releases until it passes under Proton. Its name must not end in `win-x64.zip`: REDcode (`bridgeUpdater.ts`), EDGEdeck and REDnode (`bridge-install.js`) take the first release asset matching `/win-x64\.zip$/`.
+`REDbridge-<version>-win-x64-selfcontained.zip`: `dotnet publish -r win-x64 --self-contained true`, with .NET inside, so no .NET 10 has to be installed in a prefix. Built beside the usual zip in `build.yml` and `release.yml` (job `selfcontained`). **Since 2026-11-29 (the owner's go) a release carries both zips:** `release.yml`'s `release` job waits for both builds and attaches both. Its name must not end in `win-x64.zip`: REDcode (`bridgeUpdater.ts`), EDGEdeck and REDnode on Windows (`bridge-install.js`) take the first release asset matching `/win-x64\.zip$/`; REDnode under Proton takes `/win-x64-selfcontained\.zip$/` (REDnode's `proton` branch).
+
+What it holds beyond the usual zip (0.21.0, built on Linux): 270 files and 168 MB unpacked against 104 files and 122 MB. The extra 189 files (about 101 MB) are the .NET 10 runtime: its engine (`coreclr.dll`, `clrjit.dll`, `hostfxr.dll`, `hostpolicy.dll`, `System.Private.CoreLib.dll` and the rest), 165 `System.*` and 6 `Microsoft.*` libraries, and `msquic.dll`. The usual zip's SQLite builds for 21 other platforms (`runtimes/`) are left out; the Windows x64 SQLite and ClearScript V8 sit at the root.
 
 ### Which prefix
 

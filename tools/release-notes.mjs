@@ -38,6 +38,8 @@ const notes = `Windows x64 build of REDbridge ${version}. It is framework depend
 
 Unzip it anywhere and point REDcode (\`redcode.bridgePath\`) or EDGEdeck (\`edgedeck.bridgePath\`) at \`REDbridge.exe\`, or let REDcode's Install REDbridge or EDGEdeck's Get REDbridge fetch it.
 
+\`REDbridge-${version}-win-x64-selfcontained.zip\` is the same build with .NET inside, so it needs no .NET installed: for Linux under Proton or Wine, where REDnode's Get REDbridge takes it (docs/linux.md).
+
 ${section.join("\n").trim()}
 
 Built with WolvenKit ${wolvenKit} from its NuGet packages. WolvenKit's source is https://github.com/WolvenKit/WolvenKit/tree/${wolvenKit} (GPL-3.0), and the bridge's source is this repository.`;

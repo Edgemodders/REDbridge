@@ -1,12 +1,19 @@
-# Builds the REDbridge zip: the Release build output of src/REDbridge (framework dependent, Windows x64),
-# zipped as REDbridge-<version>-win-x64.zip with REDbridge.exe at its root. REDcode's Install REDbridge
-# and EDGEdeck's Get REDbridge download the newest release's *-win-x64.zip and unpack it. The same
-# workflow as REDnode's release.yml, so every Edgemodders tool releases the same way.
+# Builds the REDbridge zips, side by side:
+#   REDbridge-<version>-win-x64.zip                the Release build output of src/REDbridge (framework
+#                                                  dependent, Windows x64), REDbridge.exe at its root.
+#                                                  REDcode's Install REDbridge, EDGEdeck's Get REDbridge
+#                                                  and REDnode's Get REDbridge on Windows take the newest
+#                                                  release's *-win-x64.zip
+#   REDbridge-<version>-win-x64-selfcontained.zip  the same with .NET 10 inside, for Proton and Wine,
+#                                                  where no .NET can be installed: REDnode's Get REDbridge
+#                                                  takes it there (docs/linux.md). Its name must never
+#                                                  end in win-x64.zip
+# The same workflow as REDnode's release.yml, so every Edgemodders tool releases the same way.
 #
-#   Run workflow (Actions tab)                  builds the zip and keeps it as the run's artifact,
+#   Run workflow (Actions tab)                  builds both zips and keeps them as the run's artifacts,
 #                                               to try before a release
 #   Run workflow, "Make a release" ticked       also tags the commit v<version> and makes the GitHub
-#                                               release with the zip; stops first if that tag exists
+#                                               release with both zips, once both built; stops first if that tag exists
 #                                               (raise <Version> in src/REDbridge/REDbridge.csproj),
 #                                               if it is not run on main, if CHANGELOG.md has no
 #                                               section for the version (tools/release-notes.mjs),
@@ -106,17 +113,10 @@ jobs:
           path: dist/REDbridge-*-win-x64.zip
           if-no-files-found: error
 
-      # Makes the tag too (--target: this commit).
-      - name: GitHub release
-        if: inputs.release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "v${VERSION}" "${ZIP}" --target "${GITHUB_SHA}" --title "REDbridge ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md"
-
   # Runs beside the zip above: the same bridge with .NET inside it, for Proton and Wine
-  # (docs/linux.md), as REDbridge-<version>-win-x64-selfcontained.zip. Kept as the run's artifact
-  # only, not attached to the release, until it has passed under Proton. The name must not end in
-  # win-x64.zip: REDcode, EDGEdeck and REDnode take the first asset matching /win-x64\.zip$/.
+  # (docs/linux.md), as REDbridge-<version>-win-x64-selfcontained.zip. The name must not end in
+  # win-x64.zip: REDcode, EDGEdeck and REDnode on Windows take the first asset matching /win-x64\.zip$/;
+  # REDnode under Proton takes /win-x64-selfcontained\.zip$/.
   selfcontained:
     runs-on: windows-latest
     defaults:
@@ -149,10 +149,55 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path out/* -DestinationPath $env:ZIP
-          Write-Output "$((Get-Item $env:ZIP).Length) bytes"
+          # What REDnode looks for once it is unpacked: REDbridge.exe, and .NET beside it.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $env:ZIP))
+          $names = $zip.Entries.FullName
+          $zip.Dispose()
+          foreach ($f in 'REDbridge.exe', 'hostfxr.dll', 'coreclr.dll') {
+            if ($names -notcontains $f) { Write-Output "::error::$f is not at the root of the self-contained zip"; exit 1 }
+          }
+          Write-Output "$($names.Count) entries, $((Get-Item $env:ZIP).Length) bytes"
 
       - uses: actions/upload-artifact@v7
         with:
           name: REDbridge-zip-selfcontained
           path: dist/REDbridge-*-win-x64-selfcontained.zip
           if-no-files-found: error
+
+  # With "Make a release" ticked, once both zips built: tags the commit and makes the GitHub release
+  # with both. The zip job's checks (main, a new tag, the README, a CHANGELOG.md section) ran first.
+  release:
+    if: inputs.release
+    needs: [zip, selfcontained]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: The version and the release notes
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/REDbridge/REDbridge.csproj)
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          node tools/release-notes.mjs "${version}" --out "${RUNNER_TEMP}/notes.md"
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: REDbridge-zip*
+          path: dist
+          merge-multiple: true
+
+      - name: Both zips are here
+        run: |
+          ls -la dist
+          test -f "dist/REDbridge-${VERSION}-win-x64.zip" || { echo "::error::REDbridge-${VERSION}-win-x64.zip is missing"; exit 1; }
+          test -f "dist/REDbridge-${VERSION}-win-x64-selfcontained.zip" || { echo "::error::REDbridge-${VERSION}-win-x64-selfcontained.zip is missing"; exit 1; }
+
+      # Makes the tag too (--target: this commit).
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${VERSION}" "dist/REDbridge-${VERSION}-win-x64.zip" "dist/REDbridge-${VERSION}-win-x64-selfcontained.zip" --target "${GITHUB_SHA}" --title "REDbridge ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md"
