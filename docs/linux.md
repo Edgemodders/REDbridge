@@ -12,7 +12,7 @@ title: Linux
 
 - REDnode runs inside the game, so under Proton it already starts `REDbridge.exe` in the game's Wine prefix.
 - REDcode and EDGEdeck are TypeScript in VS Code, which runs natively on Linux. Only REDbridge would run under Wine, started by them through Proton's `wine`.
-- DirectXTexNet runs under Wine 11 (first run, below): textures to and from PNG and `.xbm` work, with no L2. Not yet checked under Proton or in the game.
+- DirectXTexNet runs under Wine 11 and Proton 11 (below): textures to and from PNG and `.xbm` work, with no L2. The whole probe passes under both against the game. Not yet checked: the game loading what it makes.
 
 ### The self-contained build
 
@@ -78,7 +78,42 @@ EDGEdeck and REDnode's install code have not been read for this yet.
 
 The log says "Oodle couldn't be loaded. Using Kraken.dll instead" at each pack: with no game folder there is no game Oodle. Whether a game folder under Wine gives Oodle is unverified.
 
-**Not yet tried:** anything that needs the game (archives, TweakDB, sectors, mesh and glTF export), real Proton and the game's prefix, `sound.importWavs`, and the game loading an archive or a texture made under Wine. Under Wine textures look solved, so L2 is not needed for this route.
+### The probe against the game, under Wine and under Proton (2026-11-29)
+
+The game (Steam build 26161058, game 2.5) installed through the Steam Flatpak. `tools/probe.py` ran in full, exit 0, with the same build as above:
+
+| | Wine 11.0 Flatpak, its own prefix | Proton Experimental 11.0 (20261123b), the game's prefix |
+|---|---|---|
+| Result | Passed, 68.4 s | Passed, 109.1 s |
+| Game loaded | 57 archives, 592,071 files in 5.4 s, **the game's Oodle** (no Kraken) | The same |
+| TweakDB | 14.8 s | 14.4 s |
+| Exports | Real folders: no file name with a backslash in 46 files (the native build's L1 fault does not happen) | The same |
+
+The last Windows probe took 52.5 s. Everything in the probe passed: archives, CR2W round trips, documents, `texture.toPng`, texture imports with every preset, mesh info, sector find, nodes and build (V's door with its proxy, 39 s the first time, then cached in the prefix's `%LOCALAPPDATA%\REDbridge\cache`), TweakDB, on-screen texts and spoken lines, mesh, entity and animation exports, `.anims` imports, `anims.sync`.
+
+The probe needed two changes, both a client's work on Linux, not the bridge's: answers' `Z:\...` paths turned back into Linux paths (`from_wine`), and project-relative answers such as `source\resources\probe.archive.xl` joined with `/` (`local`). REDcode and EDGEdeck need the same two.
+
+### Starting REDbridge with Proton
+
+Proton Experimental 11's wine needs glibc 2.38, and the dev PC's Pop!_OS 22.04 has 2.35. Do not upgrade the system glibc. What was tried:
+
+| How | Result |
+|---|---|
+| `proton run REDbridge.exe` on the host | `GLIBC_2.38 not found` |
+| Steam Linux Runtime 4's `_v2-entry-point --verb=run -- proton run REDbridge.exe`, in the Steam Flatpak | Starts, but no answer: `proton run` goes through Proton's `steam.exe` (unverified that it drops stdio, but nothing came back), and the bridge hung |
+| `_v2-entry-point --verb=run -- <Proton>/files/bin/wine REDbridge.exe` | Starts and loads the game, then stdin is closed at once ("Client disconnected"): the runtime's container, started from the Flatpak, passes no stdin |
+| **Proton's wine in the Steam Flatpak, no runtime container** | **Works.** The Flatpak's runtime has glibc 2.44 |
+
+```sh
+S=~/.var/app/com.valvesoftware.Steam/.local/share/Steam
+flatpak run --env=WINEPREFIX="$S/steamapps/compatdata/1091500/pfx" --env=WINEDEBUG=-all \
+  --cwd=<bridge dir> --command="$S/steamapps/common/Proton - Experimental/files/bin/wine" \
+  com.valvesoftware.Steam <bridge dir>/REDbridge.exe [--game <Linux path>]
+```
+
+The Steam Flatpak sees `/mnt` and its own folders. A bridge or project elsewhere needs `flatpak override --user --filesystem=<path> com.valvesoftware.Steam`. With Steam installed natively rather than as a Flatpak, the same command without `flatpak run` should need a host glibc of 2.38 or later, or Steam Linux Runtime with stdin; unverified.
+
+**Not yet tried:** `sound.importWavs`, a mesh export with materials and their images (the probe exports with `meshMaterials: false`), the game loading an archive or a texture made under Wine or Proton, REDnode's Get REDbridge inside the prefix, and the bridge running while the game runs in the same prefix. Under Wine and Proton textures work, so L2 is not needed for this route.
 
 **On the Linux dev PC (2026-11-29), before the run above:** no Wine, no .NET SDK (both since installed, see [dev setup](dev-setup.html), section 7). Steam is the Flatpak (`~/.var/app/com.valvesoftware.Steam`); its library has `Cyberpunk 2077` and `Proton - Experimental` folders and a `compatdata/1091500` prefix, but all three were empty, so the game and Proton are not downloaded.
 
