@@ -58,7 +58,8 @@ var formatter = new SystemTextJsonFormatter();
 formatter.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
 var handler = new HeaderDelimitedMessageHandler(stdout, stdin, formatter);
 var api = new BridgeApi(host);
-using var rpc = new JsonRpc(handler, api);
+// Each request on a thread with a large stack: deep files overflowed a pool thread's (#28).
+using var rpc = new JsonRpc(handler, api) { SynchronizationContext = new BigStackContext() };
 host.Rpc = rpc;
 AppDomain.CurrentDomain.ProcessExit += (_, _) => api.UndockForExit(); // never leave the game owned or clipped
 rpc.StartListening();

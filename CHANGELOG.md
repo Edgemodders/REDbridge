@@ -12,6 +12,10 @@ How to keep it:
 
 ## Unreleased
 
+### Fixed
+
+- A deep file no longer ends REDbridge with `Stack overflow.` (issue #28: https://github.com/Edgemodders/REDbridge/issues/28). `cr2w.toJson` of `woman_base_deformations.animgraph` nests about 800 calls deep in WolvenKit's JSON writer, which a thread-pool thread's stack held only sometimes. Every request now runs on a thread of its own with a 256 MB stack, reserved and used only as deep as a call goes.
+
 ## 0.22.0 (2026-11-30)
 
 ### New
