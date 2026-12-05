@@ -100,6 +100,18 @@ ok(s.webviewRect && s.webviewRect.width > 800, 'the webview is found by UI Autom
 ok(found && (BigInt(found.style) & 0xC00000n) === 0n && (BigInt(found.style) & 0x80000000n) !== 0n, 'the frame is off (a popup)', found?.style);
 ok(found && found.rect.width === framedClient.w && found.rect.height === framedClient.h, 'the window keeps its client size', `${found?.rect.width}x${found?.rect.height} vs ${framedClient?.w}x${framedClient?.h}`);
 ok(found && found.owner !== 0, 'the window is owned', String(found?.owner));
+if (!s.webviewRect || !found) {
+  // Every check below places the window against the webview. On the dev PC, UI Automation now and
+  // then sees no Chromium document at all (VS Code's own included), so say so instead of falling
+  // over on the missing place.
+  console.log('\nNOT RUN: every later check (centred, follows the owner, hidden and shown, the inset, the release key, hung and answering, lost) needs the webview\'s place, and UI Automation found no webview. On the dev PC this comes and goes with the machine; check that VS Code\'s own webviews are seen before reading it as REDbridge\'s fault.');
+  target.send({ quit: true });
+  owner.send({ quit: true });
+  b.proc.stdin.end();
+  await sleep(500);
+  console.log(`\n${failures} failure(s), the rest not run`);
+  process.exit(1);
+}
 const wv = s.webviewRect;
 const cx = wv.x + Math.floor((wv.width - found.rect.width) / 2);
 const cy = wv.y + Math.floor((wv.height - found.rect.height) / 2);
