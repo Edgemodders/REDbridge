@@ -4,7 +4,9 @@ title: Linux
 
 # REDbridge on Linux
 
-**Status: being explored on the `proton` branch (2026-11-29).** The owner wants it (2026-11-06). A spike that day found that most of a native Linux build runs with no code changes, and textures are the blocker. The first route now tried is the Windows build under Proton or Wine ([below](#proton-the-windows-build-under-wine)); the native build (L1 to L3) is the fallback.
+**Status: decided, the Proton route (the owner, 2026-12-05).** Linux runs the Windows build under Proton or Wine ([below](#proton-the-windows-build-under-wine)). REDbridge's side shipped in 0.22.0 (the self-contained zip), and REDnode's Get REDbridge passed under Proton in the game on 2026-11-30. Still untested: the items under "Not yet tried" below. REDcode and EDGEdeck starting REDbridge on Linux is their own work, asked for through `request` issues when the owner wants it. The native build (L1 to L3) is the fallback, only if Linux is wanted for automated checks or servers.
+
+The owner wanted Linux support (2026-11-06). A spike that day found that most of a native Linux build runs with no code changes, and textures are the blocker.
 
 ## Proton: the Windows build under Wine
 
