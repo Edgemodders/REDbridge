@@ -4,7 +4,7 @@ title: Linux
 
 # REDbridge on Linux
 
-**Status: decided, the Proton route (the owner, 2026-12-05).** Linux runs the Windows build under Proton or Wine ([below](#proton-the-windows-build-under-wine)). REDbridge's side shipped in 0.22.0 (the self-contained zip), and REDnode's Get REDbridge passed under Proton in the game on 2026-11-30. Still untested: the items under "Not yet tried" below. REDcode and EDGEdeck starting REDbridge on Linux is their own work, asked for through `request` issues when the owner wants it. The native build (L1 to L3) is the fallback, only if Linux is wanted for automated checks or servers.
+**Status: the Proton route for REDnode in the game (the owner, 2026-12-05); a native build for EDGEkit reopened on 2026-12-12 ([second look](#the-native-build-second-look-2026-12-12)).** Linux runs the Windows build under Proton or Wine ([below](#proton-the-windows-build-under-wine)). REDbridge's side shipped in 0.22.0 (the self-contained zip), and REDnode's Get REDbridge passed under Proton in the game on 2026-11-30. Still untested: the items under "Not yet tried" below. REDcode and EDGEdeck starting REDbridge on Linux is their own work, asked for through `request` issues when the owner wants it. The native build (L1 to L3) is the fallback, only if Linux is wanted for automated checks or servers.
 
 The owner wanted Linux support (2026-11-06). A spike that day found that most of a native Linux build runs with no code changes, and textures are the blocker.
 
@@ -120,6 +120,73 @@ The Steam Flatpak sees `/mnt` and its own folders. A bridge or project elsewhere
 **Not yet tried:** `sound.importWavs`, a mesh export with materials and their images (the probe exports with `meshMaterials: false`), the game loading an archive or a texture made under Wine or Proton, REDnode's Get REDbridge inside the prefix, and the bridge running while the game runs in the same prefix. Under Wine and Proton textures work, so L2 is not needed for this route.
 
 **On the Linux dev PC (2026-11-29), before the run above:** no Wine, no .NET SDK (both since installed, see [dev setup](dev-setup.html), section 7). Steam is the Flatpak (`~/.var/app/com.valvesoftware.Steam`); its library has `Cyberpunk 2077` and `Proton - Experimental` folders and a `compatdata/1091500` prefix, but all three were empty, so the game and Proton are not downloaded.
+
+## The native build, second look (2026-12-12)
+
+The owner asked again (2026-12-12): can REDbridge run natively on Linux, as a separate version if it must break something, so that EDGEkit works fully on Linux? Measured on the Linux dev PC with the game installed (Steam build 27201887, newer than the 26161058 of the runs above), not WSL. Both builds ran from main (0.23.0, WolvenKit 10.0.0-beta.1): a native `linux-x64` self-contained build, and the Windows self-contained build under the Wine Flatpak as the reference. Each ran a scratch copy of the probe whose assertions report and carry on, and a scratch check of what the probe leaves out.
+
+**Verdict: possible, with no WolvenKit fork.** Everything but textures, sound import and keys already works natively or needs small path fixes. Textures have a clean way in (below). Two things stay Windows-only by nature: `window.*` (REDcode's Game view) and DPAPI keys, which need a Linux key backend.
+
+| Area | Native Linux | Windows build under Wine |
+|---|---|---|
+| Start, archives (57, 592,108 files), hashes, TweakDB, `loc.*`, `mesh.*`, `sector.find`, `sector.nodes`, documents, `cr2w.*` | Pass | Pass |
+| `anims.*`, `.anims` import and export, rigged and entity mesh exports | Pass | Pass |
+| `sector.build` | **Two path bugs**, fixed in a scratch copy (below) | Pass |
+| A resaved sector | Same JSON, **different size**: WolvenKit compresses with Kraken when the game's Oodle DLL cannot load ("Oodle couldn't be loaded. Using Kraken.dll instead") | Same size |
+| `project.pack`, read back with `archive.openMod` | Pass (Kraken). **Unverified that the game loads it** | Pass |
+| `texture.toPng`, `texture.fileToPng` | Fail: `The type initializer for 'DirectXTexNet.TexHelper' threw an exception` | Pass (same PNG from both) |
+| `texture.imageToPng`, `project.import` of a PNG | Fail: `[RedImage] ... contains invalid data` | Pass |
+| `project.export` of an `.xbm` | **Answers success and writes nothing** | Pass |
+| `project.export` of a mesh with materials | 23 files, **0 images**, 21 files named with `\` | 104 files, 79 images |
+| `sound.importWavs` | Cannot run: WolvenKit ships `opusenc.exe` and `opusdec.exe` only | Not run |
+| `keys.*` (with `--keys`) | Refused clearly: "Shared keys are kept with Windows DPAPI: set the environment variable instead" | Pass (earlier) |
+| `window.*` | Windows-only (UI Automation, Win32 windows) | n/a |
+
+The V's door checks failed in both builds: the game update moved entry 288 (now a `worldCookedStaticMeshNode`). The probe needs the door's new entry; not a Linux matter.
+
+### Paths
+
+Depot paths (`base\...`) and disk paths are mixed through `Path.Combine` in places, which on Linux joins with `/`. Found: `sector.build`'s sector and block paths (they go into the block and the `.xl` the game reads), the stale-bake removal, and `ModFiles.Read` (a `root` folder lookup, and its `\` prefix check). About 85 path calls in 15 files to audit; most are disk paths and fine. One helper for depot-to-disk paths covers it. Clients send Windows habits too: the probe joined `\` into disk paths, which on Linux makes file names containing `\`. A Linux build could take `\` in a disk path as a separator (a `\` in a Linux file name is never wanted here). Depot paths are case-insensitive and Linux files are not: a loose file named in a different case than its reference is not found (unverified in practice).
+
+### Textures: a replacement for DirectXTexNet's implementation
+
+WolvenKit uses DirectXTex in five files of `WolvenKit.Common` only (`RedImage.cs`, `RedImage.Lut.cs`, `DDS/DDSUtils.cs`, `DDS/Texconv.cs`, `Extensions/TexHelperExtensions.cs`), about 40 distinct calls: format queries (`IsCompressed`, `IsSRGB`, `BitsPerPixel`, `ComputePitch`), DDS and TGA load and save, `Convert`, `Compress`, `Decompress`, `FlipRotate`, `CopyRectangle`, `Initialize2D`, `MakeSRGB`/`MakeLinear`, and WIC load and save (PNG, JPEG and the like) with `GetWICCodec`. Modkit reaches textures only through those.
+
+DirectXTexNet (MIT, github.com/deng0/DirectXTexNet) is two parts. `DirectXTexNet.dll` (22 KB, managed, any platform) holds the API as abstract classes (`TexHelper`, 113 abstract members, and `ScratchImage`) and loads the class `DirectXTexNet.TexHelperImpl` from a file named `DirectXTexNetImpl.dll` with `AssemblyLoadContext.LoadFromAssemblyPath`; `TexHelper.LoadInstanceFrom(path)` is public. `DirectXTexNetImpl.dll` is C++/CLI and Windows-only. So a Linux build can keep WolvenKit and the managed front as they are and ship its own `DirectXTexNetImpl.dll`: managed C#, `TexHelperImpl` and a `ScratchImage`, backed by
+
+- Microsoft's DirectXTex (MIT) built for Linux, through a small C shim. Its CMake has a non-Windows path (DirectXMath and DirectX-Headers as packages, no WIC); BC1 to BC7 compression runs on the CPU. **Not built here yet**;
+- a managed codec for what WIC does on Windows (PNG first; JPEG, BMP and TIFF as WolvenKit's import accepts them); candidates StbImageSharp/StbImageWriteSharp or ImageSharp, licenses to check.
+
+Only the ~40 calls WolvenKit makes need real bodies; the rest can refuse. Checked against the Windows build under Wine on the same PC, file for file (PNG pixels, `.xbm` and DDS bytes, mesh exports' images). This also fixes images in mesh exports, which go through `RedImage`.
+
+### What a native Linux version takes
+
+| Piece | Work | Estimate (rough) |
+|---|---|---|
+| Spike: DirectXTex built on Linux, a stub `TexHelperImpl` loaded through `LoadInstanceFrom`, one `.xbm` to PNG | Proves the route before the rest | 1 to 2 days |
+| Textures: the implementation above, CI building `libDirectXTex.so`, the comparison check | The main work | 1.5 to 3 weeks |
+| Paths: the depot/disk helper, the audit, `\` from clients | | 2 to 3 days |
+| Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | | 1 day |
+| Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
+| Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root, framework dependent or self-contained; clients choose by platform | No change for Windows clients | 1 day |
+| `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
+| Does the game load Kraken output? | One hand test: a native-packed archive and a native-saved file in game under Proton | 1 hour of the owner's time |
+
+About **3 to 5 weeks** for REDbridge, most of it textures. No breaking change for Windows: the Linux version is an extra zip.
+
+### Native or Wine, for EDGEkit
+
+Both are possible. The extensions (REDcode, EDGEdeck, EDGEmat, EDGEwave, EDGEfab, EDGEdir, EDGEquest, EDGEhack) find `REDbridge.exe`, take the `win-x64` zip and `spawn` it; each needs a Linux branch either way.
+
+| | Windows build under Wine | Native build |
+|---|---|---|
+| REDbridge work | None (works today, textures included) | 3 to 5 weeks |
+| What the modder installs | Wine (a system Wine; Proton's needs Steam's runtime, see above) | Nothing more |
+| Extension work | Start through `wine`, translate `Z:\...` both ways, find the prefix | Pick the Linux zip and the executable name |
+| Speed | Probe 64.5 s here (Wine 11), 109 s under Proton | Probe 59.7 s |
+| Risk | Wine versions differ between distributions | The texture output must match Windows' |
+
+Recommended: the native build, for EDGEkit on Linux, starting with the 1 to 2 day spike; the Wine route stays for REDnode in the game under Proton, as it is.
 
 ## The spike
 
