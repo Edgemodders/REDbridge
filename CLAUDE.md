@@ -40,9 +40,20 @@ REDbridge is the .NET process that hosts WolvenKit's headless libraries and expo
 
 ## The license boundary
 
-- This repo is **GPL-3.0** because it links WolvenKit's GPL-3.0 libraries. REDcode is MIT.
+- This repo is **GPL-3.0-only** (the owner's choice, 2026-12-13) because it links WolvenKit's GPL-3.0 libraries and may take code from NCWE, which is GPL-3.0-only. REDcode, REDnode, EDGEbuilder and the other EDGE tools are MIT.
 - Never copy code from this repo into REDcode, and never let REDcode link the bridge in-process. The only contract between them is JSON-RPC over stdio.
 - Never commit WolvenKit binaries, game files or data extracted from the game. Reference WolvenKit as a pinned source dependency.
+- **One session owns REDbridge (the owner, 2026-12-13):** a session dedicated to REDbridge alone answers its requests, changes its files, releases it and keeps its dashboard entry. No other session changes this repo; the others file a `request` issue or message that session.
+
+### NCWE source (the owner's rule, 2026-12-13)
+
+- NCWE-CE (https://github.com/Open2077/NCWE-CE, GPL-3.0-only, a world editor built on WolvenKit) is read only by the session dedicated to REDbridge. No other session opens it.
+- Read only its public source, cloned into REDbridge's ignored `external/NCWE-CE` at a pinned commit. Never commit it. Never decompile or disassemble NCWE's binaries (the 1.0.0 build in `Tools\NCWE-1.0.0`).
+- Only REDbridge's own JSON-RPC methods and their documented behaviour leave this repo. Facts about the game's files may go with them once they are checked against the game's own files. Never send out code, structure or NCWE's names, and never notes on how NCWE does something. That holds for issues, comments, the dashboard, the wiki and messages to other sessions.
+- World Builder: nothing about NCWE's World Builder export leaves this session, because of EDGEbuilder's clean-room rule.
+- NCWE's public source targets game 2.31, and the game is now 2.51. Check every finding against 2.51's own files before REDbridge relies on it.
+- Code taken from NCWE goes in its own files, keeping NCWE's copyright and licence notice. It is credited in the README, and the release notes name NCWE's source. Because NCWE is GPL-3.0-only, a REDbridge build with that code is distributed under GPL-3.0 only.
+- Requests from MIT tools come in as plain needs, and the answers go back as REDbridge's API and docs.
 
 ## Conventions
 

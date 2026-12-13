@@ -143,8 +143,8 @@ REDbridge pins a WolvenKit version and tracks its releases. Changes that make Wo
 
 ## Legal
 
-REDbridge links WolvenKit's libraries, which are GPL-3.0, so REDbridge is GPL-3.0. REDcode's extensions talk to it only over stdio and keep their own license. This repository contains no game files and no data extracted from them. Single-player modding only.
+REDbridge links WolvenKit's libraries, which are GPL-3.0, so REDbridge is GPL-3.0 (version 3 only). REDcode's extensions talk to it only over stdio and keep their own license. This repository contains no game files and no data extracted from them. Single-player modding only.
 
 ## License
 
-[GPL-3.0](LICENSE)
+[GPL-3.0-only](LICENSE)

@@ -1,7 +1,7 @@
 {
   "name": "redbridge-workspace",
   "private": true,
-  "license": "GPL-3.0",
+  "license": "GPL-3.0-only",
   "description": "npm front door for the .NET build. Each script runs the dotnet or git command it wraps; tools/dotnet.mjs finds the SDK.",
   "scripts": {
     "restore": "node tools/dotnet.mjs restore src/REDbridge/REDbridge.csproj",
