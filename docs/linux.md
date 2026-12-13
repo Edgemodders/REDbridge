@@ -154,7 +154,7 @@ WolvenKit uses DirectXTex in five files of `WolvenKit.Common` only (`RedImage.cs
 
 DirectXTexNet (MIT, github.com/deng0/DirectXTexNet) is two parts. `DirectXTexNet.dll` (22 KB, managed, any platform) holds the API as abstract classes (`TexHelper`, 113 abstract members, and `ScratchImage`) and loads the class `DirectXTexNet.TexHelperImpl` from a file named `DirectXTexNetImpl.dll` with `AssemblyLoadContext.LoadFromAssemblyPath`; `TexHelper.LoadInstanceFrom(path)` is public. `DirectXTexNetImpl.dll` is C++/CLI and Windows-only. So a Linux build can keep WolvenKit and the managed front as they are and ship its own `DirectXTexNetImpl.dll`: managed C#, `TexHelperImpl` and a `ScratchImage`, backed by
 
-- Microsoft's DirectXTex (MIT) built for Linux, through a small C shim. Its CMake has a non-Windows path (DirectXMath and DirectX-Headers as packages, no WIC); BC1 to BC7 compression runs on the CPU. **Not built here yet**;
+- Microsoft's DirectXTex (MIT) built for Linux, through a small C shim. Its CMake has a non-Windows path (DirectXMath and DirectX-Headers as packages, no WIC); BC1 to BC7 compression runs on the CPU. **Built on the Linux dev PC on 2026-12-12** (DirectXTex of 2026-12-10, g++ 11, OpenMP, 5 s; DirectXMath needs the `sal.h` stub from dotnet/runtime, MIT; the C++ standard headers go before DirectXTex's, since the stub's macros break them when included after). A scratch C++ check on a 512 x 512 image with 10 mips: BC1 66 ms (44.7 dB), BC3 53 ms (44.7 dB), BC5 52 ms, BC7 4.9 s (56.2 dB), each saved to DDS in memory, loaded back with its 10 mips and decompressed; TGA round trip exact; sRGB conversion and flips work. BC7 on the CPU is slow; whether WolvenKit's Windows path is faster is unverified;
 - a managed codec for what WIC does on Windows (PNG first; JPEG, BMP and TIFF as WolvenKit's import accepts them); candidates StbImageSharp/StbImageWriteSharp or ImageSharp, licenses to check.
 
 Only the ~40 calls WolvenKit makes need real bodies; the rest can refuse. Checked against the Windows build under Wine on the same PC, file for file (PNG pixels, `.xbm` and DDS bytes, mesh exports' images). This also fixes images in mesh exports, which go through `RedImage`.
@@ -163,7 +163,7 @@ Only the ~40 calls WolvenKit makes need real bodies; the rest can refuse. Checke
 
 | Piece | Work | Estimate (rough) |
 |---|---|---|
-| Spike: DirectXTex built on Linux, a stub `TexHelperImpl` loaded through `LoadInstanceFrom`, one `.xbm` to PNG | Proves the route before the rest | 1 to 2 days |
+| Spike: a stub `TexHelperImpl` loaded through `LoadInstanceFrom`, one `.xbm` to PNG (DirectXTex itself builds and runs, above) | Proves the route before the rest | 1 day |
 | Textures: the implementation above, CI building `libDirectXTex.so`, the comparison check | The main work | 1.5 to 3 weeks |
 | Paths: the depot/disk helper, the audit, `\` from clients | | 2 to 3 days |
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | | 1 day |
