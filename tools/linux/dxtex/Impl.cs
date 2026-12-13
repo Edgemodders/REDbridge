@@ -25,12 +25,15 @@ internal static unsafe class Native
     [DllImport(Lib)] public static extern IntPtr dxt_load_dds(IntPtr data, long size, uint flags, out Meta m, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_load_tga(IntPtr data, long size, out Meta m, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_init2d(uint fmt, long w, long h, long arraySize, long mips, uint cpFlags, out int hr);
+    [DllImport(Lib)] public static extern IntPtr dxt_init3d(uint fmt, long w, long h, long depth, long mips, uint cpFlags, out int hr);
+    [DllImport(Lib)] public static extern IntPtr dxt_mipmaps3d(IntPtr s, uint filter, long levels, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_decompress(IntPtr s, long idx, uint fmt, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_convert(IntPtr s, long idx, uint fmt, uint filter, float threshold, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_convert_wic(IntPtr s, long idx, uint fmt, uint filter, float threshold, out int hr);
     [DllImport(Lib)] public static extern int dxt_override_format(IntPtr s, uint fmt);
     [DllImport(Lib)] public static extern IntPtr dxt_flip(IntPtr s, long idx, uint flags, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_compress(IntPtr s, long idx, uint fmt, uint flags, float threshold, out int hr);
+    [DllImport(Lib)] public static extern IntPtr dxt_premultiply(IntPtr s, long idx, uint flags, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_mipmaps(IntPtr s, long idx, uint filter, long levels, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_copy_empty_mips(IntPtr s, long levels, uint fmt, uint cpFlags, int zero, out int hr);
     [DllImport(Lib)] public static extern int dxt_save_dds(IntPtr s, long idx, uint flags, out IntPtr data, out long size, out int hr);
@@ -209,6 +212,9 @@ public sealed partial class TexHelperImpl : TexHelper
     // impl: Initialize2D(DXGI_FORMAT,Int32,Int32,Int32,Int32,CP_FLAGS)
     public override ScratchImage Initialize2D(DXGI_FORMAT fmt, int width, int height, int arraySize, int mipLevels, CP_FLAGS flags) =>
         new ScratchImageImpl(Native.Check(Native.dxt_init2d((uint)fmt, width, height, arraySize, mipLevels, (uint)flags, out var hr), hr, "Initialize2D"));
+    // impl: Initialize3D(DXGI_FORMAT,Int32,Int32,Int32,Int32,CP_FLAGS)
+    public override ScratchImage Initialize3D(DXGI_FORMAT fmt, int width, int height, int depth, int mipLevels, CP_FLAGS flags) =>
+        new ScratchImageImpl(Native.Check(Native.dxt_init3d((uint)fmt, width, height, depth, mipLevels, (uint)flags, out var hr), hr, "Initialize3D"));
     // impl: LoadFromDDSMemory(IntPtr,Int64,DDS_FLAGS,TexMetadata)
     public override ScratchImage LoadFromDDSMemory(IntPtr pSource, long size, DDS_FLAGS flags, out TexMetadata metadata)
     {
@@ -339,6 +345,15 @@ public sealed partial class ScratchImageImpl : ScratchImage
     // impl: GenerateMipMaps(TEX_FILTER_FLAGS,Int32)
     public override ScratchImage GenerateMipMaps(TEX_FILTER_FLAGS filter, int levels) =>
         Wrap(Native.dxt_mipmaps(S, -1, (uint)(filter & ~TEX_FILTER_FLAGS.FORCE_WIC), levels, out var hr), hr, "GenerateMipMaps");
+    // impl: PremultiplyAlpha(Int32,TEX_PMALPHA_FLAGS)
+    public override ScratchImage PremultiplyAlpha(int imageIndex, TEX_PMALPHA_FLAGS flags) =>
+        Wrap(Native.dxt_premultiply(S, imageIndex, (uint)flags, out var hr), hr, "PremultiplyAlpha");
+    // impl: PremultiplyAlpha(TEX_PMALPHA_FLAGS)
+    public override ScratchImage PremultiplyAlpha(TEX_PMALPHA_FLAGS flags) =>
+        Wrap(Native.dxt_premultiply(S, -1, (uint)flags, out var hr), hr, "PremultiplyAlpha");
+    // impl: GenerateMipMaps3D(TEX_FILTER_FLAGS,Int32)
+    public override ScratchImage GenerateMipMaps3D(TEX_FILTER_FLAGS filter, int levels) =>
+        Wrap(Native.dxt_mipmaps3d(S, (uint)(filter & ~TEX_FILTER_FLAGS.FORCE_WIC), levels, out var hr), hr, "GenerateMipMaps3D");
     // impl: SaveToDDSMemory(DDS_FLAGS)
     public override UnmanagedMemoryStream SaveToDDSMemory(DDS_FLAGS flags) =>
         Native.dxt_save_dds(S, -1, (uint)flags, out var d, out var n, out var hr) != 0 ? Native.Stream(d, n) : throw new COMException("SaveToDDSMemory failed", hr);

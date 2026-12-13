@@ -64,6 +64,12 @@ ScratchImage* dxt_init2d(uint32_t fmt, int64_t w, int64_t h, int64_t arraySize, 
     return FAILED(*hr) ? nullptr : s.release();
 }
 
+ScratchImage* dxt_init3d(uint32_t fmt, int64_t w, int64_t h, int64_t depth, int64_t mips, uint32_t cpFlags, int32_t* hr) {
+    auto s = std::make_unique<ScratchImage>();
+    *hr = s->Initialize3D((DXGI_FORMAT)fmt, w, h, depth, mips, (CP_FLAGS)cpFlags);
+    return FAILED(*hr) ? nullptr : s.release();
+}
+
 // idx < 0: every image of s; otherwise the one image.
 #define IMAGES(s, idx) ((idx) < 0 ? (s)->GetImages() : (s)->GetImages() + (idx)), ((idx) < 0 ? (s)->GetImageCount() : 1)
 static TexMetadata metaFor(ScratchImage* s, int64_t idx) {
@@ -138,6 +144,21 @@ ScratchImage* dxt_mipmaps(ScratchImage* s, int64_t idx, uint32_t filter, int64_t
     auto r = std::make_unique<ScratchImage>();
     TexMetadata m = metaFor(s, idx);
     *hr = GenerateMipMaps(IMAGES(s, idx), m, (TEX_FILTER_FLAGS)filter, (size_t)levels, *r);
+    return FAILED(*hr) ? nullptr : r.release();
+}
+
+// A volume texture's mips: every depth slice of the top level, as DirectXTexNet's GenerateMipMaps3D(filter, levels).
+ScratchImage* dxt_mipmaps3d(ScratchImage* s, uint32_t filter, int64_t levels, int32_t* hr) {
+    const TexMetadata& m = s->GetMetadata();
+    auto r = std::make_unique<ScratchImage>();
+    *hr = GenerateMipMaps3D(s->GetImages(), m.depth, (TEX_FILTER_FLAGS)filter, (size_t)levels, *r);
+    return FAILED(*hr) ? nullptr : r.release();
+}
+
+ScratchImage* dxt_premultiply(ScratchImage* s, int64_t idx, uint32_t flags, int32_t* hr) {
+    auto r = std::make_unique<ScratchImage>();
+    TexMetadata m = metaFor(s, idx);
+    *hr = PremultiplyAlpha(IMAGES(s, idx), m, (TEX_PMALPHA_FLAGS)flags, *r);
     return FAILED(*hr) ? nullptr : r.release();
 }
 
