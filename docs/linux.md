@@ -159,12 +159,29 @@ DirectXTexNet (MIT, github.com/deng0/DirectXTexNet) is two parts. `DirectXTexNet
 
 Only the ~40 calls WolvenKit makes need real bodies; the rest can refuse. Checked against the Windows build under Wine on the same PC, file for file (PNG pixels, `.xbm` and DDS bytes, mesh exports' images). This also fixes images in mesh exports, which go through `RedImage`.
 
+### The texture spike (2026-12-12)
+
+Built on the `linux-native` branch, code in [tools/linux](https://github.com/Edgemodders/REDbridge/tree/linux-native/tools/linux): a managed `DirectXTexNetImpl.dll` (`TexHelperImpl` and `ScratchImageImpl`: 49 members written, the other 63 generated to refuse) over `libdxtshim.so` (36 C functions over DirectXTex). **No change to WolvenKit or to REDbridge's code:** WolvenKit's `DirectXTexNet.dll` loads `lib/DirectXTexNetImpl.dll` in its static initialiser (an explicit `LoadInstanceFrom` comes too late, since calling it runs that initialiser first), so the Linux build only puts its own file there.
+
+Run natively against the game, compared with the Windows build under Wine (`tools/linux/pngcmp.py`):
+
+| | Native, with the spike |
+|---|---|
+| `texture.toPng`, `texture.fileToPng` (a 512 x 512 BC normal map) | Pass; **all 262,144 pixels identical** to the Windows build's |
+| `project.export` of an `.xbm` | Pass; identical pixels |
+| Mesh export with materials | 17 images: every multilayer mask (`masksset_0` to `_15`) and the default, identical pixels. **The 62 `.xbm` textures are missing**: WolvenKit's `Uncook.UncookXBM` saves through `Texconv.ConvertFromDdsAndSave`, which throws `NotImplementedException` off Windows (below) |
+| `texture.imageToPng`, `project.import` of a PNG | Not in the spike: reading PNG (WIC's part on Windows) is not written yet |
+
+**WolvenKit's own Windows checks.** `WolvenKit.Common/DDS/Texconv.cs` guards eight functions with `RuntimeInformation.IsOSPlatform(OSPlatform.Windows)` and throws otherwise (`GetMetadataFromTGAFile`, `GetMetadataFromDDSFile`, `GetMetadataFromDDSMemory`, `ComputeRowPitch`, `ComputeSlicePitch`, `ConvertFromDdsAndSave`, `ConvertFromDds`, `ConvertToDds`); their bodies call `TexHelper` only, so with an implementation loaded the guards are all that stops them. `Uncook.UncookInkAtlas` returns false off Windows. Of these, only `ConvertFromDdsAndSave` is called (by `UncookXBM`, so by every texture in a mesh export with materials, and WolvenKit's own `.xbm` export). Ways round, best first: a pull request to WolvenKit removing the guards (small, and right for WolvenKit too); meanwhile REDbridge exporting the material textures itself after the mesh export (its `.xbm` path works); a runtime patch of the method (Harmony) as a last resort.
+
+Left for the texture work: PNG, JPEG, BMP and TIFF reading and writing (WIC's part, a managed codec), the WolvenKit guards, the remaining members WolvenKit calls (`Compress`, `GenerateMipMaps`, `CopyRectangle` are written but untried), an import round trip compared with Windows (`.xbm` bytes), and CI building `libdxtshim.so`.
+
 ### What a native Linux version takes
 
 | Piece | Work | Estimate (rough) |
 |---|---|---|
-| Spike: a stub `TexHelperImpl` loaded through `LoadInstanceFrom`, one `.xbm` to PNG (DirectXTex itself builds and runs, above) | Proves the route before the rest | 1 day |
-| Textures: the implementation above, CI building `libDirectXTex.so`, the comparison check | The main work | 1.5 to 3 weeks |
+| Spike: one `.xbm` to PNG through a Linux `DirectXTexNetImpl.dll` | **Done 2026-12-12**: identical pixels (above) | done |
+| Textures: the rest of the implementation (image reading, the members left), WolvenKit's guards, CI building `libdxtshim.so`, the comparison check | The main work | 1 to 2 weeks |
 | Paths: the depot/disk helper, the audit, `\` from clients | | 2 to 3 days |
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | | 1 day |
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
@@ -172,7 +189,7 @@ Only the ~40 calls WolvenKit makes need real bodies; the rest can refuse. Checke
 | `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
 | Does the game load Kraken output? | One hand test: a native-packed archive and a native-saved file in game under Proton | 1 hour of the owner's time |
 
-About **3 to 5 weeks** for REDbridge, most of it textures. No breaking change for Windows: the Linux version is an extra zip.
+About **2 to 4 weeks** for REDbridge after the spike, most of it textures. No breaking change for Windows: the Linux version is an extra zip.
 
 ### Native or Wine, for EDGEkit
 
@@ -186,7 +203,7 @@ Both are possible. The extensions (REDcode, EDGEdeck, EDGEmat, EDGEwave, EDGEfab
 | Speed | Probe 64.5 s here (Wine 11), 109 s under Proton | Probe 59.7 s |
 | Risk | Wine versions differ between distributions | The texture output must match Windows' |
 
-Recommended: the native build, for EDGEkit on Linux, starting with the 1 to 2 day spike; the Wine route stays for REDnode in the game under Proton, as it is.
+Recommended: the native build, for EDGEkit on Linux (the spike passed); the Wine route stays for REDnode in the game under Proton, as it is.
 
 ## The spike
 

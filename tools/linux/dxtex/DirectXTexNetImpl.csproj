@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>DirectXTexNetImpl</AssemblyName>
+    <RootNamespace>DirectXTexNet</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="StubGen.cs" />
+    <Reference Include="DirectXTexNet"><HintPath>$(NuGetPackageRoot)wolvenkit.common/10.0.0-beta.1/contentFiles/any/any/DirectXTexNet.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
