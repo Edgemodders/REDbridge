@@ -77,9 +77,9 @@ public sealed partial class BridgeApi
             }
             if (_root is not null && !isHash)
             {
-                var full = Path.GetFullPath(Path.Combine(_root, path));
+                var full = Path.GetFullPath(Path.Combine(_root, path.Replace('\\', Path.DirectorySeparatorChar)));
                 // A path with .. must not reach outside the folder.
-                if (full.StartsWith(_root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                if (full.StartsWith(_root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
                 {
                     return new MemoryStream(File.ReadAllBytes(full));
                 }

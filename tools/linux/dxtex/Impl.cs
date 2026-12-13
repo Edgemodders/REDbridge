@@ -27,6 +27,8 @@ internal static unsafe class Native
     [DllImport(Lib)] public static extern IntPtr dxt_init2d(uint fmt, long w, long h, long arraySize, long mips, uint cpFlags, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_decompress(IntPtr s, long idx, uint fmt, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_convert(IntPtr s, long idx, uint fmt, uint filter, float threshold, out int hr);
+    [DllImport(Lib)] public static extern IntPtr dxt_convert_wic(IntPtr s, long idx, uint fmt, uint filter, float threshold, out int hr);
+    [DllImport(Lib)] public static extern int dxt_override_format(IntPtr s, uint fmt);
     [DllImport(Lib)] public static extern IntPtr dxt_flip(IntPtr s, long idx, uint flags, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_compress(IntPtr s, long idx, uint fmt, uint flags, float threshold, out int hr);
     [DllImport(Lib)] public static extern IntPtr dxt_mipmaps(IntPtr s, long idx, uint filter, long levels, out int hr);
@@ -93,7 +95,7 @@ internal static unsafe class Native
     }
 }
 
-/// <summary>Image files the Windows build writes through WIC. The spike writes PNG only, as 8-bit RGBA.</summary>
+/// <summary>WIC's container GUIDs, and the PNG writer.</summary>
 internal static class Png
 {
     public static readonly Guid Bmp = new("0af1d87e-fcfe-4188-bdeb-a7906471cbe3");
@@ -127,19 +129,16 @@ internal static class Png
         s.Write(len);
     }
 
-    public static unsafe byte[] Encode(in Native.Img img)
+    /// <summary>8-bit RGBA PNG with DirectXTex's colour-space chunk: sRGB (intent 0) or gAMA 1.0.</summary>
+    public static byte[] Encode(byte[] rgba, int w, int h, bool srgb)
     {
-        var w = (int)img.Width;
-        var h = (int)img.Height;
         using var raw = new MemoryStream();
         using (var z = new ZLibStream(raw, CompressionLevel.Optimal, leaveOpen: true))
         {
-            var row = new byte[w * 4 + 1];
             for (var y = 0; y < h; y++)
             {
-                row[0] = 0;
-                new ReadOnlySpan<byte>((byte*)img.Pixels + y * img.RowPitch, w * 4).CopyTo(row.AsSpan(1));
-                z.Write(row);
+                z.WriteByte(0);
+                z.Write(rgba, y * w * 4, w * 4);
             }
         }
         using var png = new MemoryStream();
@@ -149,6 +148,16 @@ internal static class Png
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), h);
         ihdr[8] = 8; ihdr[9] = 6;
         Chunk(png, "IHDR", ihdr);
+        if (srgb)
+        {
+            Chunk(png, "sRGB", [0]);
+        }
+        else
+        {
+            var gama = new byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(gama, 100000);
+            Chunk(png, "gAMA", gama);
+        }
         Chunk(png, "IDAT", raw.ToArray());
         Chunk(png, "IEND", ReadOnlySpan<byte>.Empty);
         return png.ToArray();
@@ -304,10 +313,22 @@ public sealed partial class ScratchImageImpl : ScratchImage
     public override ScratchImage Decompress(DXGI_FORMAT format) => Wrap(Native.dxt_decompress(S, -1, (uint)format, out var hr), hr, "Decompress");
     // impl: Convert(Int32,DXGI_FORMAT,TEX_FILTER_FLAGS,Single)
     public override ScratchImage Convert(int imageIndex, DXGI_FORMAT format, TEX_FILTER_FLAGS filter, float threshold) =>
-        Wrap(Native.dxt_convert(S, imageIndex, (uint)format, (uint)(filter & ~TEX_FILTER_FLAGS.FORCE_WIC), threshold, out var hr), hr, "Convert");
+        ConvertAt(imageIndex, format, filter, threshold);
     // impl: Convert(DXGI_FORMAT,TEX_FILTER_FLAGS,Single)
     public override ScratchImage Convert(DXGI_FORMAT format, TEX_FILTER_FLAGS filter, float threshold) =>
-        Wrap(Native.dxt_convert(S, -1, (uint)format, (uint)(filter & ~TEX_FILTER_FLAGS.FORCE_WIC), threshold, out var hr), hr, "Convert");
+        ConvertAt(-1, format, filter, threshold);
+
+    /// <summary>FORCE_WIC: as WIC on Windows, sRGB is ignored (dxt_convert_wic); otherwise DirectXTex's own conversion.</summary>
+    private ScratchImage ConvertAt(int index, DXGI_FORMAT format, TEX_FILTER_FLAGS filter, float threshold)
+    {
+        int hr;
+        var p = (filter & TEX_FILTER_FLAGS.FORCE_WIC) != 0
+            ? Native.dxt_convert_wic(S, index, (uint)format, (uint)filter, threshold, out hr)
+            : Native.dxt_convert(S, index, (uint)format, (uint)filter, threshold, out hr);
+        return Wrap(p, hr, "Convert");
+    }
+    // impl: OverrideFormat(DXGI_FORMAT)
+    public override bool OverrideFormat(DXGI_FORMAT f) => Native.dxt_override_format(S, (uint)f) != 0;
     // impl: FlipRotate(Int32,TEX_FR_FLAGS)
     public override ScratchImage FlipRotate(int imageIndex, TEX_FR_FLAGS flags) => Wrap(Native.dxt_flip(S, imageIndex, (uint)flags, out var hr), hr, "FlipRotate");
     // impl: FlipRotate(TEX_FR_FLAGS)
@@ -341,20 +362,4 @@ public sealed partial class ScratchImageImpl : ScratchImage
         using var f = File.Create(szFile);
         s.CopyTo(f);
     }
-
-    private byte[] EncodePng(int imageIndex, Guid codec)
-    {
-        if (codec != Png.Png_) throw NS($"saving as {codec} (only PNG in the spike)");
-        if (Native.dxt_image(S, imageIndex, out var img) == 0) throw new IndexOutOfRangeException($"image {imageIndex}");
-        var f = (DXGI_FORMAT)img.Format;
-        if (f is DXGI_FORMAT.R8G8B8A8_UNORM or DXGI_FORMAT.R8G8B8A8_UNORM_SRGB) return Png.Encode(img);
-        var target = Native.dxt_is_srgb(img.Format) != 0 ? DXGI_FORMAT.R8G8B8A8_UNORM_SRGB : DXGI_FORMAT.R8G8B8A8_UNORM;
-        using var rgba = (ScratchImageImpl)Convert(imageIndex, target, TEX_FILTER_FLAGS.DEFAULT, 0.5f);
-        Native.dxt_image(rgba.S, 0, out var conv);
-        return Png.Encode(conv);
-    }
-    // impl: SaveToWICMemory(Int32,WIC_FLAGS,Guid)
-    public override UnmanagedMemoryStream SaveToWICMemory(int imageIndex, WIC_FLAGS flags, Guid guidContainerFormat) => Native.FromBytes(EncodePng(imageIndex, guidContainerFormat));
-    // impl: SaveToWICFile(Int32,WIC_FLAGS,Guid,String)
-    public override void SaveToWICFile(int imageIndex, WIC_FLAGS flags, Guid guidContainerFormat, string szFile) => File.WriteAllBytes(szFile, EncodePng(imageIndex, guidContainerFormat));
 }

@@ -12,6 +12,13 @@ using System.Text.Json;
 using REDbridge;
 using StreamJsonRpc;
 
+// Linux: no Direct3D 11, so WolvenKit's GPU texture compression (RedImage.GetDevice) would throw on
+// d3d11.dll; its own "not supported" switch sends it to DirectXTex's CPU compression instead.
+if (!OperatingSystem.IsWindows())
+{
+    typeof(WolvenKit.RED4.CR2W.RedImage).GetField("s_deviceNotSupported", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)?.SetValue(null, true);
+}
+
 string? gameDir = null;
 var keys = false;
 var windows = false;

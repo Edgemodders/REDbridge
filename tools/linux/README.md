@@ -1,13 +1,16 @@
-# Native Linux: the texture spike (2026-12-12)
+# Native Linux: textures (2026-12-12)
 
-Spike code, not part of the build. Results and the plan: [docs/linux.md](../../docs/linux.md), "The native build, second look".
+Not yet part of the release build (CI does not build it). Results and the plan: [docs/linux.md](../../docs/linux.md), "The native build, second look".
 
-WolvenKit's `DirectXTexNet.dll` (a managed front) loads `lib/DirectXTexNetImpl.dll` (C++/CLI, Windows-only) from its static initialiser. On Linux, this folder's `DirectXTexNetImpl.dll` takes that file's place: C# over `libdxtshim.so`, a C surface over Microsoft's DirectXTex built for Linux. Neither WolvenKit nor REDbridge changes.
+WolvenKit's `DirectXTexNet.dll` (a managed front) loads `lib/DirectXTexNetImpl.dll` (C++/CLI, Windows-only) from its static initialiser. On Linux, this folder's `DirectXTexNetImpl.dll` takes that file's place: C# over `libdxtshim.so`, a C surface over Microsoft's DirectXTex built for Linux. WolvenKit does not change; REDbridge has a few Linux-only lines (`Program.cs`, `LinuxFixups` in `BridgeApi.Modkit.cs`).
 
 | File | What |
 |---|---|
 | `dxtex/dxtshim.cpp` | The C surface over DirectXTex (load and save DDS and TGA, convert, compress, decompress, flip, mips, format queries) |
 | `dxtex/Impl.cs` | `TexHelperImpl` and `ScratchImageImpl`, the members WolvenKit's texture path uses; PNG written by hand as 8-bit RGBA |
+| `dxtex/Wic.cs` | What WIC does on Windows: images read with StbImageSharp, PNG written by `Impl.cs`, JPEG and BMP with StbImageWriteSharp |
+| `dxtex/make-stubs.py` | Writes `Stubs.g.cs` from `StubGen.cs`'s output, leaving out every member marked `// impl:` in the folder's `.cs` files |
+| `build.sh` | Builds the shim and the implementation and puts them into a `linux-x64` publish (after DirectXTex is built, below) |
 | `dxtex/Stubs.g.cs` | Every other abstract member, refusing; made by `StubGen.cs` |
 | `dxtex/StubGen.cs` | Prints the overrides from the real `DirectXTexNet.dll` (run it as a console program with the dll's path) |
 | `pngcmp.py` | Compares two PNGs pixel for pixel (standard library only) |
@@ -32,3 +35,5 @@ dotnet build dxtex/DirectXTexNetImpl.csproj -c Release -o out
 ```
 
 Into a `linux-x64` publish of REDbridge: `out/DirectXTexNetImpl.dll` over `lib/DirectXTexNetImpl.dll`, `libdxtshim.so` beside `REDbridge`, and `lib/Ijwhost.dll` and `lib/texconv.dll` removed.
+
+Or, once DirectXTex is built in a folder `<dx>` as above: `tools/linux/build.sh <dx> <publish folder>`.

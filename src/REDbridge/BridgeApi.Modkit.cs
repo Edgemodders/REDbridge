@@ -141,6 +141,19 @@ public sealed partial class BridgeApi
         {
             mesh.LodFilter = lod;
         }
+        if (!OperatingSystem.IsWindows())
+        {
+            // WolvenKit saves textures as anything but DDS through Texconv.ConvertFromDdsAndSave, which
+            // throws off Windows; it writes DDS, and Changed converts them to the format asked for.
+            var xbm = args.Get<XbmExportArgs>();
+            var textureFormat = mesh.withMaterials ? mesh.MaterialUncookExtension : xbm.UncookExtension;
+            if (textureFormat != EUncookExtension.dds)
+            {
+                s_linuxTextures.Value = textureFormat;
+                xbm.UncookExtension = EUncookExtension.dds;
+                mesh.MaterialUncookExtension = EUncookExtension.dds;
+            }
+        }
         mesh.MaterialRepo = Path.GetFullPath(rawDir);
         args.Get<GeneralExportArgs>().MaterialRepositoryPath = Path.GetFullPath(rawDir);
         if (o.RootMotion is { } rm)
@@ -865,8 +878,116 @@ public sealed partial class BridgeApi
         return map;
     }
 
+    /// <summary>Linux: the format a texture export asked for, while WolvenKit writes DDS (set in Export).</summary>
+    private static readonly AsyncLocal<EUncookExtension?> s_linuxTextures = new();
+
+    /// <summary>
+    /// Linux fix-ups for WolvenKit's Windows habits, on the files an export wrote: names holding a
+    /// depot path's backslashes become folders, and DDS files written in place of another format are
+    /// converted as Texconv.ConvertFromDdsAndSave does on Windows.
+    /// </summary>
+    private static void LinuxFixups(string dir, Dictionary<string, (DateTime, long)> before)
+    {
+        var target = s_linuxTextures.Value;
+        s_linuxTextures.Value = null;
+        foreach (var (file, stamp) in Snapshot(dir))
+        {
+            if (before.TryGetValue(file, out var was) && was == stamp)
+            {
+                continue;
+            }
+            var path = file;
+            var moved = WindowsPath(dir, path);
+            if (moved != path)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
+                File.Move(path, moved, true);
+                path = moved;
+            }
+            if (target is { } t && path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase))
+            {
+                using (var image = RedImage.LoadFromDDSMemory(File.ReadAllBytes(path), Enums.ETextureRawFormat.TRF_HDRFloat)
+                    ?? throw new InvalidDataException($"Could not read {path}"))
+                {
+                    var outPath = Path.ChangeExtension(path, t.ToString().ToLowerInvariant());
+                    switch (t)
+                    {
+                    case EUncookExtension.png: image.SaveToPNG(outPath); break;
+                    case EUncookExtension.tga: image.SaveToTGA(outPath); break;
+                    case EUncookExtension.bmp: image.SaveToBMP(outPath); break;
+                    case EUncookExtension.jpg: image.SaveToJPEG(outPath); break;
+                    case EUncookExtension.tiff: image.SaveToTIFF(outPath); break;
+                    default: continue;
+                    }
+                }
+                File.Delete(path);
+            }
+        }
+        // A mask list names its masks relative to itself, built with the same backslashed names.
+        foreach (var list in Directory.EnumerateFiles(dir, "*.masklist", SearchOption.AllDirectories))
+        {
+            var here = Path.GetDirectoryName(list)!;
+            var lines = File.ReadAllLines(list).Select(line =>
+            {
+                if (!line.Contains('\\'))
+                {
+                    return line;
+                }
+                var rel = string.Join('/', line.Split('/').Select(part => part.Split('\\')[^1]));
+                if (!File.Exists(Path.Combine(here, rel)) && target is { } t2)
+                {
+                    var converted = Path.ChangeExtension(rel, t2.ToString().ToLowerInvariant());
+                    if (File.Exists(Path.Combine(here, converted)))
+                    {
+                        rel = converted;
+                    }
+                }
+                return rel;
+            }).ToList();
+            File.WriteAllLines(list, lines);
+        }
+        foreach (var d in Directory.EnumerateDirectories(dir, "*\\*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).ToList())
+        {
+            if (Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any())
+            {
+                Directory.Delete(d);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where Windows would have put a file whose names hold backslashes. Folder names are split. A
+    /// file name is split too (WolvenKit joined a depot path to a folder), unless its folder part is
+    /// already in the folders above it: then WolvenKit took the name with GetFileName, which on
+    /// Windows keeps only the last part (MlmaskTools' "<mask>_layers/<mask>_0.png").
+    /// </summary>
+    private static string WindowsPath(string root, string file)
+    {
+        var rel = Path.GetRelativePath(root, file);
+        if (!rel.Contains('\\'))
+        {
+            return file;
+        }
+        var parts = rel.Split('/');
+        var folders = parts[..^1].SelectMany(p => p.Split('\\', StringSplitOptions.RemoveEmptyEntries)).ToList();
+        var name = parts[^1].Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (name.Length > 1)
+        {
+            var prefix = "/" + string.Join('/', name[..^1]) + "/";
+            if (("/" + string.Join('/', folders) + "/").Contains(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                name = [name[^1]];
+            }
+        }
+        return Path.Combine([Path.GetFullPath(root), .. folders, .. name]);
+    }
+
     private static List<string> Changed(string dir, Dictionary<string, (DateTime, long)> before)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            LinuxFixups(dir, before);
+        }
         var root = Path.GetFullPath(dir);
         return Snapshot(dir)
             .Where(kv => !before.TryGetValue(kv.Key, out var was) || was != kv.Value)

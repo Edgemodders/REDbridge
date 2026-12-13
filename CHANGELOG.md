@@ -12,6 +12,10 @@ How to keep it:
 
 ## Unreleased
 
+### Other
+
+- Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and `sector.build` and `ModFiles` paths that hold on Linux. Nothing changes on Windows. Results in docs/linux.md.
+
 ## 0.23.0 (2026-12-04)
 
 ### Fixed

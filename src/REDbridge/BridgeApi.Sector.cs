@@ -255,9 +255,9 @@ public sealed partial class BridgeApi
         // Node removals in the game's own sectors (issue #18), checked before anything is written.
         var (deletions, removed, refused) = CheckRemovals(asked, mods, warnings);
 
-        var relFolder = Path.Combine("edgebuilder", safeName);
-        var sectorPath = Path.Combine(relFolder, safeName + ".streamingsector");
-        var blockPath = Path.Combine(relFolder, safeName + ".streamingblock");
+        var relFolder = "edgebuilder\\" + safeName;
+        var sectorPath = relFolder + "\\" + safeName + ".streamingsector";
+        var blockPath = relFolder + "\\" + safeName + ".streamingblock";
         var archiveDir = Path.Combine(projectDir, "source", "archive");
         string? sectorFile = null, blockFile = null;
         Bounds? streamingBox = null;
@@ -352,15 +352,15 @@ public sealed partial class BridgeApi
             });
             block.Index = new worldStreamingBlockIndex { Oup = Enums.worldStreamingDataGroup.Base };
 
-            sectorFile = WriteCr2w(Path.Combine(archiveDir, sectorPath), sector);
-            blockFile = WriteCr2w(Path.Combine(archiveDir, blockPath), block);
+            sectorFile = WriteCr2w(Path.Combine(archiveDir, sectorPath.Replace('\\', Path.DirectorySeparatorChar)), sector);
+            blockFile = WriteCr2w(Path.Combine(archiveDir, blockPath.Replace('\\', Path.DirectorySeparatorChar)), block);
         }
         else
         {
             // A bake of removals only: an earlier bake's sector and block would be packed for nothing.
             foreach (var stale in new[] { sectorPath, blockPath })
             {
-                var file = Path.Combine(archiveDir, stale);
+                var file = Path.Combine(archiveDir, stale.Replace('\\', Path.DirectorySeparatorChar));
                 if (File.Exists(file))
                 {
                     File.Delete(file);

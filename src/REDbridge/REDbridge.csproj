@@ -27,6 +27,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WolvenKit.Core" Version="$(WolvenKitVersion)" />
+    <PackageReference Include="StbImageSharp" Version="2.30.15" Condition="'$(RuntimeIdentifier)' == 'linux-x64'" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" Condition="'$(RuntimeIdentifier)' == 'linux-x64'" />
     <PackageReference Include="WolvenKit.RED4" Version="$(WolvenKitVersion)" />
     <PackageReference Include="WolvenKit.Common" Version="$(WolvenKitVersion)" />
     <PackageReference Include="WolvenKit.Modkit" Version="$(WolvenKitVersion)" />

@@ -131,7 +131,7 @@ The owner asked again (2026-12-12): can REDbridge run natively on Linux, as a se
 |---|---|---|
 | Start, archives (57, 592,108 files), hashes, TweakDB, `loc.*`, `mesh.*`, `sector.find`, `sector.nodes`, documents, `cr2w.*` | Pass | Pass |
 | `anims.*`, `.anims` import and export, rigged and entity mesh exports | Pass | Pass |
-| `sector.build` | **Two path bugs**, fixed in a scratch copy (below) | Pass |
+| `sector.build` | **Two path bugs**, fixed on `linux-native` (below) | Pass |
 | A resaved sector | Same JSON, **different size**: WolvenKit compresses with Kraken when the game's Oodle DLL cannot load ("Oodle couldn't be loaded. Using Kraken.dll instead") | Same size |
 | `project.pack`, read back with `archive.openMod` | Pass (Kraken). **Unverified that the game loads it** | Pass |
 | `texture.toPng`, `texture.fileToPng` | Fail: `The type initializer for 'DirectXTexNet.TexHelper' threw an exception` | Pass (same PNG from both) |
@@ -174,22 +174,42 @@ Run natively against the game, compared with the Windows build under Wine (`tool
 
 **WolvenKit's own Windows checks.** `WolvenKit.Common/DDS/Texconv.cs` guards eight functions with `RuntimeInformation.IsOSPlatform(OSPlatform.Windows)` and throws otherwise (`GetMetadataFromTGAFile`, `GetMetadataFromDDSFile`, `GetMetadataFromDDSMemory`, `ComputeRowPitch`, `ComputeSlicePitch`, `ConvertFromDdsAndSave`, `ConvertFromDds`, `ConvertToDds`); their bodies call `TexHelper` only, so with an implementation loaded the guards are all that stops them. `Uncook.UncookInkAtlas` returns false off Windows. Of these, only `ConvertFromDdsAndSave` is called (by `UncookXBM`, so by every texture in a mesh export with materials, and WolvenKit's own `.xbm` export). Ways round, best first: a pull request to WolvenKit removing the guards (small, and right for WolvenKit too); meanwhile REDbridge exporting the material textures itself after the mesh export (its `.xbm` path works); a runtime patch of the method (Harmony) as a last resort.
 
-Left for the texture work: PNG, JPEG, BMP and TIFF reading and writing (WIC's part, a managed codec), the WolvenKit guards, the remaining members WolvenKit calls (`Compress`, `GenerateMipMaps`, `CopyRectangle` are written but untried), an import round trip compared with Windows (`.xbm` bytes), and CI building `libdxtshim.so`.
+### Textures after the spike (2026-12-12)
+
+Built the same day on `linux-native`. The whole probe and the scratch check of the rest now pass natively, textures included. The only failure left is the Kraken size check (above). The Windows build from the same commit still passes the whole probe under Wine.
+
+- **Image reading and writing (WIC's part):** `tools/linux/dxtex/Wic.cs`. It reads with StbImageSharp (PNG, JPEG, BMP, TGA, GIF, PSD; public domain or MIT) and writes PNG itself (sRGB chunk, or gAMA 1.0 for linear, as DirectXTex's WIC code). JPEG and BMP are written with StbImageWriteSharp; TIFF and the other codecs refuse. sRGB is read from the PNG's sRGB chunk or gAMA 45455, as WIC does. The Linux `REDbridge.csproj` references both packages (only for `linux-x64`), since an assembly loaded from `lib/` resolves its dependencies from REDbridge's own list.
+- **Conversions through WIC:** WolvenKit converts with `TEX_FILTER_FORCE_WIC`, and WIC knows no sRGB, so on Windows a conversion between an sRGB format and a linear one only relabels the pixels. DirectXTex's own conversion changes the values instead (the first native import came out with 128 turned into 188). The shim's `dxt_convert_wic` copies WIC: it converts as if both formats were linear and relabels.
+- **GPU compression:** `RedImage.Compress` asks Direct3D 11 for the GPU, and on Linux loading `d3d11.dll` throws. `Program.cs` sets WolvenKit's own `s_deviceNotSupported` switch off Windows, so BC6H and BC7 go to DirectXTex's CPU path.
+- **The guard on `ConvertFromDdsAndSave`, without patching WolvenKit:** off Windows, `project.export` asks WolvenKit for DDS (which needs no conversion). Afterwards `LinuxFixups` in `BridgeApi.Modkit.cs` converts the new DDS files to the format asked for through `RedImage`, as `ConvertFromDdsAndSave` does on Windows. It does the same for a single `.xbm` export.
+- **File names with `\`:** WolvenKit joins depot paths to folders (`MlmaskTools`' layer folders, the material files). `LinuxFixups` moves each file where Windows would have put it, and rewrites the `.masklist` lines the same way.
+- **Paths in `sector.build`'s stale-bake removal**, fixed with the other two (above).
+
+Compared with the Windows build under Wine on the same PC:
+
+| | Native | Notes |
+|---|---|---|
+| `project.import` of the probe's 256 x 256 gradient PNG, preset `color` | Same setup (group, compression, gamma, mips). Decoded: 38,030 of 65,536 pixels identical, none more than 2 apart | BC7 from DirectXTex on the CPU against the GPU encoder under Wine. The `.xbm` is 6,597 bytes against 5,222 (Kraken and the encoder) |
+| Mesh export with materials (`s1_001_wa_boot__dawn.mesh`, PNG) | **104 files at the same 104 paths**. 79 images: 67 identical, 12 within 2 per channel. GLB byte-identical. Both `.masklist` files identical | The 21 JSON files differ only in `MaterialRepo` (the folder), `ExportedDateTime` and line endings (LF on Linux) |
+| `texture.imageToPng`, `.xbm` export | Pass | |
+
+Left for textures: CI building `libdxtshim.so` (the build is in `tools/linux/build.sh` and its README), JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF writing, and whether the game shows a natively imported texture the same (a hand test, with the Kraken one).
 
 ### What a native Linux version takes
 
 | Piece | Work | Estimate (rough) |
 |---|---|---|
 | Spike: one `.xbm` to PNG through a Linux `DirectXTexNetImpl.dll` | **Done 2026-12-12**: identical pixels (above) | done |
-| Textures: the rest of the implementation (image reading, the members left), WolvenKit's guards, CI building `libdxtshim.so`, the comparison check | The main work | 1 to 2 weeks |
-| Paths: the depot/disk helper, the audit, `\` from clients | | 2 to 3 days |
+| Textures: image reading, import, WolvenKit's guard, the comparison | **Done 2026-12-12** (above) | done |
+| Textures: CI building `libdxtshim.so`, the small gaps left | | 2 to 3 days |
+| Paths: the depot/disk helper, the audit, `\` from clients | The three found are fixed; the rest of the audit is left | 2 days |
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | | 1 day |
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
 | Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root, framework dependent or self-contained; clients choose by platform | No change for Windows clients | 1 day |
 | `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
 | Does the game load Kraken output? | One hand test: a native-packed archive and a native-saved file in game under Proton | 1 hour of the owner's time |
 
-About **2 to 4 weeks** for REDbridge after the spike, most of it textures. No breaking change for Windows: the Linux version is an extra zip.
+About **2 weeks** left for REDbridge (estimated 2 to 4 weeks after the spike; the texture work took a day). No breaking change for Windows: the Linux version is an extra zip.
 
 ### Native or Wine, for EDGEkit
 
@@ -197,7 +217,7 @@ Both are possible. The extensions (REDcode, EDGEdeck, EDGEmat, EDGEwave, EDGEfab
 
 | | Windows build under Wine | Native build |
 |---|---|---|
-| REDbridge work | None (works today, textures included) | 3 to 5 weeks |
+| REDbridge work | None (works today, textures included) | About 2 weeks left (textures done) |
 | What the modder installs | Wine (a system Wine; Proton's needs Steam's runtime, see above) | Nothing more |
 | Extension work | Start through `wine`, translate `Z:\...` both ways, find the prefix | Pick the Linux zip and the executable name |
 | Speed | Probe 64.5 s here (Wine 11), 109 s under Proton | Probe 59.7 s |

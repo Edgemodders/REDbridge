@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <vector>
+#include <algorithm>
 #include <DirectXTex.h>
 
 using namespace DirectX;
@@ -87,6 +89,36 @@ ScratchImage* dxt_convert(ScratchImage* s, int64_t idx, uint32_t fmt, uint32_t f
     *hr = Convert(IMAGES(s, idx), m, (DXGI_FORMAT)fmt, (TEX_FILTER_FLAGS)filter, threshold, *r);
     return FAILED(*hr) ? nullptr : r.release();
 }
+
+// As a conversion through WIC (TEX_FILTER_FORCE_WIC) on Windows: WIC has no sRGB, so the pixels are
+// converted as if both formats were linear and the result is labelled with the format asked for.
+ScratchImage* dxt_convert_wic(ScratchImage* s, int64_t idx, uint32_t fmt, uint32_t filter, float threshold, int32_t* hr) {
+    TexMetadata m = metaFor(s, idx);
+    const Image* src = idx < 0 ? s->GetImages() : s->GetImages() + idx;
+    size_t n = idx < 0 ? s->GetImageCount() : 1;
+    std::vector<Image> linear(src, src + n);
+    for (auto& i : linear) i.format = MakeLinear(i.format);
+    m.format = MakeLinear(m.format);
+    auto r = std::make_unique<ScratchImage>();
+    if (m.format == MakeLinear((DXGI_FORMAT)fmt)) {
+        // Only the sRGB label differs: the same pixels, relabelled.
+        *hr = r->Initialize(m);
+        if (FAILED(*hr)) return nullptr;
+        if (r->GetImageCount() != n) { *hr = E_FAIL; return nullptr; }
+        for (size_t i = 0; i < n; i++) {
+            const Image& d = r->GetImages()[i];
+            for (size_t y = 0; y < ComputeScanlines(d.format, d.height); y++)
+                std::memcpy(d.pixels + y * d.rowPitch, linear[i].pixels + y * linear[i].rowPitch, std::min(d.rowPitch, linear[i].rowPitch));
+        }
+    } else {
+        *hr = Convert(linear.data(), n, m, MakeLinear((DXGI_FORMAT)fmt), (TEX_FILTER_FLAGS)(filter & ~TEX_FILTER_FORCE_WIC), threshold, *r);
+        if (FAILED(*hr)) return nullptr;
+    }
+    if (!r->OverrideFormat((DXGI_FORMAT)fmt)) { *hr = E_FAIL; return nullptr; }
+    return r.release();
+}
+
+int dxt_override_format(ScratchImage* s, uint32_t fmt) { return s->OverrideFormat((DXGI_FORMAT)fmt) ? 1 : 0; }
 
 ScratchImage* dxt_flip(ScratchImage* s, int64_t idx, uint32_t flags, int32_t* hr) {
     auto r = std::make_unique<ScratchImage>();

@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="StubGen.cs" />
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
     <Reference Include="DirectXTexNet"><HintPath>$(NuGetPackageRoot)wolvenkit.common/10.0.0-beta.1/contentFiles/any/any/DirectXTexNet.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>
