@@ -83,3 +83,8 @@ The platform dashboard at https://edgemodders.ai/dashboard.html draws one file i
 - **Words:** phases are `done`, `built, tests pending`, `in progress` or `planned`; tests are `passed`, `not run`, `partly run` or `failed`. The fields are described in EDGEweb's `CLAUDE.md`, under Dashboard.
 - **Honest:** never mark a test passed or a phase done that this repo's own docs do not. A test with a step still to run is `partly run`.
 - **Waits:** when you add or change a hand test in status.js, set its waits (owner, script, other or nothing). If it waits on the owner, add or name the open ownerActions entry that covers it and put that entry's ref in the test's ref. A test the owner must run is not listed until it has an ID row.
+
+## Current Tests
+
+- **The owner's rule (2026-12-14), the same for every tool's session; the full rule is in EDGEweb's CLAUDE.md, "Current Tests pages":** this session keeps a private claude.ai page, **Current Tests: REDbridge** (https://claude.ai/artifact/7UF72jReidJ7uaYuodTqjq), listing only the tests it asks of the owner right now and that are ready to run. Each test has a title, the build, its request numbers and dashboard ref, a "Before:" line and numbered steps (Do / Should see), with any look step as **Look:** and one yes/no question. A passed test comes off; with none open, the page says so.
+- Republish it in the same turn that a test is deployed, passes, fails or changes its steps. Its steps match `docs/testing.md` and the dashboard entry, whose `currentTests` holds the page's address.
