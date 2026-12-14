@@ -25,8 +25,9 @@ def read(path):
         return (px[0],) * 3 + (px[1],)
     pix = [rgba(tuple(r[x*ch:(x+1)*ch])) for r in out for x in range(w)]
     return w, h, ctype, pix
-a, b = read(sys.argv[1]), read(sys.argv[2])
-print(f"{sys.argv[1].split('/')[-1]}: linux {a[0]}x{a[1]} type {a[2]}, windows {b[0]}x{b[1]} type {b[2]}")
-if a[:2] != b[:2]: sys.exit("size differs")
-diffs = [max(abs(x - y) for x, y in zip(p, q)) for p, q in zip(a[3], b[3])]
-print(f"  pixels {len(diffs)}, identical {sum(d == 0 for d in diffs)}, max difference {max(diffs)}, differing by more than 1: {sum(d > 1 for d in diffs)}")
+if __name__ == '__main__':
+    a, b = read(sys.argv[1]), read(sys.argv[2])
+    print(f"{sys.argv[1].split('/')[-1]}: linux {a[0]}x{a[1]} type {a[2]}, windows {b[0]}x{b[1]} type {b[2]}")
+    if a[:2] != b[:2]: sys.exit("size differs")
+    diffs = [max(abs(x - y) for x, y in zip(p, q)) for p, q in zip(a[3], b[3])]
+    print(f"  pixels {len(diffs)}, identical {sum(d == 0 for d in diffs)}, max difference {max(diffs)}, differing by more than 1: {sum(d > 1 for d in diffs)}")

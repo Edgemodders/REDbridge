@@ -12,6 +12,10 @@ How to keep it:
 
 ## Unreleased
 
+### New
+
+- A native Linux build, `REDbridge-<version>-linux-x64.zip` (.NET inside, `REDbridge` at its root), attached to each release beside the Windows zips. Textures, packing and the rest of the probe work natively; sound import, keys and `window.*` do not yet (docs/linux.md).
+
 ### Other
 
 - Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and `sector.build` and `ModFiles` paths that hold on Linux. Nothing changes on Windows. Results in docs/linux.md.

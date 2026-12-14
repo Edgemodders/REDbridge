@@ -1,6 +1,6 @@
 # Native Linux: textures (2026-12-12)
 
-Not yet part of the release build (CI does not build it). Results and the plan: [docs/linux.md](../../docs/linux.md), "The native build, second look".
+Built by the release workflow's `linux` job into `REDbridge-<version>-linux-x64.zip` (since 2026-12-14, on the `linux-native` branch until it is merged). Results and the plan: [docs/linux.md](../../docs/linux.md), "The native build, second look".
 
 WolvenKit's `DirectXTexNet.dll` (a managed front) loads `lib/DirectXTexNetImpl.dll` (C++/CLI, Windows-only) from its static initialiser. On Linux, this folder's `DirectXTexNetImpl.dll` takes that file's place: C# over `libdxtshim.so`, a C surface over Microsoft's DirectXTex built for Linux. WolvenKit does not change; REDbridge has a few Linux-only lines (`Program.cs`, `LinuxFixups` in `BridgeApi.Modkit.cs`).
 
@@ -10,30 +10,24 @@ WolvenKit's `DirectXTexNet.dll` (a managed front) loads `lib/DirectXTexNetImpl.d
 | `dxtex/Impl.cs` | `TexHelperImpl` and `ScratchImageImpl`, the members WolvenKit's texture path uses; PNG written by hand as 8-bit RGBA |
 | `dxtex/Wic.cs` | What WIC does on Windows: images read with StbImageSharp, PNG written by `Impl.cs`, JPEG and BMP with StbImageWriteSharp |
 | `dxtex/make-stubs.py` | Writes `Stubs.g.cs` from `StubGen.cs`'s output, leaving out every member marked `// impl:` in the folder's `.cs` files |
-| `build.sh` | Builds the shim and the implementation and puts them into a `linux-x64` publish (after DirectXTex is built, below) |
+| `build-directxtex.sh` | Builds DirectXTex, DirectXMath and DirectX-Headers for Linux at pinned commits, with .NET's `sal.h` checked by its hash |
+| `build.sh` | Builds the shim and the implementation into a `linux-x64` publish and takes out the Windows-only files (after `build-directxtex.sh`) |
+| `smoke.py` | A check of a Linux build that needs no game: a PNG imported as a texture, decoded back and compared, packed and read back. CI runs it |
 | `dxtex/Stubs.g.cs` | Every other abstract member, refusing; made by `StubGen.cs` |
 | `dxtex/StubGen.cs` | Prints the overrides from the real `DirectXTexNet.dll` (run it as a console program with the dll's path) |
 | `pngcmp.py` | Compares two PNGs pixel for pixel (standard library only) |
 
 ## Build (Linux)
 
+What the workflow's `linux` job runs (needs git, curl, cmake, ninja, g++ and the .NET SDK):
+
 ```sh
-# DirectXTex and its headers (MIT), CMake from pip if the system has none
-git clone --depth 1 https://github.com/microsoft/DirectXTex.git
-git clone --depth 1 https://github.com/microsoft/DirectXMath.git
-git clone --depth 1 https://github.com/microsoft/DirectX-Headers.git
-for r in DirectXMath DirectX-Headers; do cmake -S $r -B build-$r -G Ninja -DCMAKE_INSTALL_PREFIX=$PWD/prefix -DDXHEADERS_BUILD_TEST=OFF -DDXHEADERS_BUILD_GOOGLE_TEST=OFF -DBUILD_TESTING=OFF && cmake --build build-$r && cmake --install build-$r; done
-curl -o prefix/include/sal.h https://raw.githubusercontent.com/dotnet/runtime/main/src/coreclr/pal/inc/rt/sal.h
-cmake -S DirectXTex -B build-tex -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$PWD/prefix -DBUILD_TOOLS=OFF -DBUILD_SAMPLE=OFF -DBUILD_DX11=OFF -DBUILD_DX12=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-cmake --build build-tex
-
-# The shim (standard headers before DirectXTex's: the sal.h stub breaks them otherwise)
-g++ -std=c++17 -O2 -fPIC -shared -fopenmp -DUSING_DIRECTX_HEADERS -Iprefix/include -Iprefix/include/directx -Iprefix/include/dxguids -Iprefix/include/wsl/stubs -IDirectXTex/DirectXTex dxtex/dxtshim.cpp build-tex/lib/libDirectXTex.a -o libdxtshim.so
-
-# The implementation, against WolvenKit's DirectXTexNet.dll from NuGet
-dotnet build dxtex/DirectXTexNetImpl.csproj -c Release -o out
+tools/linux/build-directxtex.sh /tmp/dx
+dotnet publish src/REDbridge/REDbridge.csproj -c Release -r linux-x64 --self-contained true -o out
+tools/linux/build.sh /tmp/dx out
+python3 -I tools/linux/smoke.py out /tmp/smoke
 ```
 
-Into a `linux-x64` publish of REDbridge: `out/DirectXTexNetImpl.dll` over `lib/DirectXTexNetImpl.dll`, `libdxtshim.so` beside `REDbridge`, and `lib/Ijwhost.dll` and `lib/texconv.dll` removed.
+The shim links libstdc++ and libgcc in and carries `libgomp.so.1` (OpenMP) beside it, found through `$ORIGIN`, so it needs only the system's C library: glibc 2.35 or newer when built on Ubuntu 22.04, as CI does (the job checks it). Building on a newer system raises that floor (glibc 2.38 and later rename some C functions).
 
-Or, once DirectXTex is built in a folder `<dx>` as above: `tools/linux/build.sh <dx> <publish folder>`.
+The steps by hand, for reading: `build-directxtex.sh` clones the three Microsoft repositories, builds and installs DirectXMath and DirectX-Headers into `prefix/`, fetches `sal.h` into `prefix/include`, and builds DirectXTex without its tools, samples or Direct3D parts. `build.sh` compiles `dxtex/dxtshim.cpp` against it (standard headers before DirectXTex's: the `sal.h` stub breaks them otherwise), builds `dxtex/DirectXTexNetImpl.csproj` against the `DirectXTexNet.dll` of REDbridge's `WolvenKitVersion`, puts `DirectXTexNetImpl.dll` over `lib/DirectXTexNetImpl.dll` and `libdxtshim.so` beside `REDbridge`, and removes `lib/Ijwhost.dll`, `lib/texconv.dll`, `kraken.dll`, `wwtools.dll`, the LAME dlls, `libkraken.dylib` and opus-tools' `.exe` files.

@@ -193,7 +193,7 @@ Compared with the Windows build under Wine on the same PC:
 | Mesh export with materials (`s1_001_wa_boot__dawn.mesh`, PNG) | **104 files at the same 104 paths**. 79 images: 67 identical, 12 within 2 per channel. GLB byte-identical. Both `.masklist` files identical | The 21 JSON files differ only in `MaterialRepo` (the folder), `ExportedDateTime` and line endings (LF on Linux) |
 | `texture.imageToPng`, `.xbm` export | Pass | |
 
-Left for textures: CI building `libdxtshim.so` (the build is in `tools/linux/build.sh` and its README), JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF writing.
+Left for textures: JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF writing.
 
 ### In game (2026-12-14)
 
@@ -212,11 +212,12 @@ So the native texture path (decode, import with DirectXTex on the CPU, pack with
 |---|---|---|
 | Spike: one `.xbm` to PNG through a Linux `DirectXTexNetImpl.dll` | **Done 2026-12-12**: identical pixels (above) | done |
 | Textures: image reading, import, WolvenKit's guard, the comparison | **Done 2026-12-12** (above) | done |
-| Textures: CI building `libdxtshim.so`, the small gaps left | | 2 to 3 days |
+| Textures: CI building `libdxtshim.so` | **Done 2026-12-14**: the release workflow's `linux` job (below) | done |
+| Textures: the small gaps left (JPEG EXIF sRGB, 16-bit PNG, TIFF writing) | | 1 to 2 days |
 | Paths: the depot/disk helper, the audit, `\` from clients | The three found are fixed; the rest of the audit is left | 2 days |
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | | 1 day |
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
-| Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root, framework dependent or self-contained; clients choose by platform | No change for Windows clients | 1 day |
+| Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root; clients choose by platform | **Built 2026-12-14** on `linux-native`: the release workflow's `linux` job (Ubuntu 22.04) builds DirectXTex at pinned commits (`tools/linux/build-directxtex.sh`), publishes self-contained (.NET inside, 69 MB zipped), runs `tools/linux/build.sh`, checks the files and the shim's glibc (2.35 at most), runs `tools/linux/smoke.py` (no game) and zips. Each release attaches it once the branch is merged. No change for Windows clients; no client fetches it yet | done |
 | `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
 | Does the game load Kraken output? | **Yes, 2026-12-14**: a native-packed archive of natively imported textures showed in game ([above](#in-game-2026-12-14)). A natively saved sector is still untried | done for textures |
 
@@ -273,7 +274,7 @@ Effort figures are rough estimates.
 - Make texture calls fail with a clear message rather than a type initializer error.
 - Verify the origin and license of `libkraken.so` before shipping it (open in [dev setup](dev-setup.html)).
 - Test a Linux-packed archive in the game.
-- Drop what Linux does not use from its zip (`lib/`, `kraken.dll`, `wwtools.dll`, `opus-tools/*.exe`).
+- ~~Drop what Linux does not use from its zip~~: done by `tools/linux/build.sh` (2026-12-14): `lib/Ijwhost.dll`, `lib/texconv.dll`, `kraken.dll`, `wwtools.dll`, the LAME dlls, `libkraken.dylib`, `opus-tools/*.exe`.
 
 ### L2: textures (1 to 3 weeks)
 

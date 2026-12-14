@@ -8,12 +8,16 @@
 #                                                  where no .NET can be installed: REDnode's Get REDbridge
 #                                                  takes it there (docs/linux.md). Its name must never
 #                                                  end in win-x64.zip
+#   REDbridge-<version>-linux-x64.zip              the native Linux build, .NET inside, REDbridge at
+#                                                  its root, textures through tools/linux (DirectXTex
+#                                                  built for Linux). Checked by tools/linux/smoke.py,
+#                                                  which needs no game (docs/linux.md)
 # The same workflow as REDnode's release.yml, so every Edgemodders tool releases the same way.
 #
-#   Run workflow (Actions tab)                  builds both zips and keeps them as the run's artifacts,
+#   Run workflow (Actions tab)                  builds the zips and keeps them as the run's artifacts,
 #                                               to try before a release
 #   Run workflow, "Make a release" ticked       also tags the commit v<version> and makes the GitHub
-#                                               release with both zips, once both built; stops first if that tag exists
+#                                               release with the zips, once all built; stops first if that tag exists
 #                                               (raise <Version> in src/REDbridge/REDbridge.csproj),
 #                                               if it is not run on main, if CHANGELOG.md has no
 #                                               section for the version (tools/release-notes.mjs),
@@ -165,11 +169,73 @@ jobs:
           path: dist/REDbridge-*-win-x64-selfcontained.zip
           if-no-files-found: error
 
-  # With "Make a release" ticked, once both zips built: tags the commit and makes the GitHub release
-  # with both. The zip job's checks (main, a new tag, the README, a CHANGELOG.md section) ran first.
+  # Runs beside the zips above: the native Linux build (docs/linux.md, tools/linux/README.md), as
+  # REDbridge-<version>-linux-x64.zip. Built on Ubuntu 22.04 so the texture shim asks for no glibc
+  # newer than 2.35 (checked below); .NET 10 inside, so nothing needs installing.
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: The version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/REDbridge/REDbridge.csproj)
+          test -n "${version}" || { echo "::error::No <Version> in src/REDbridge/REDbridge.csproj"; exit 1; }
+          echo "LINUX_ZIP=dist/REDbridge-${version}-linux-x64.zip" >> "$GITHUB_ENV"
+
+      - run: sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: DirectXTex for Linux, at the commits in the script
+        run: tools/linux/build-directxtex.sh "${RUNNER_TEMP}/dx"
+
+      - run: dotnet publish src/REDbridge/REDbridge.csproj -c Release -r linux-x64 --self-contained true -o out -v q
+
+      - name: The texture shim and implementation in, the Windows-only files out
+        run: tools/linux/build.sh "${RUNNER_TEMP}/dx" out
+
+      - name: The output has what the bridge needs at run time, and nothing Windows-only
+        run: |
+          for f in REDbridge libhostfxr.so libcoreclr.so libdxtshim.so libgomp.so.1 lib/DirectXTexNetImpl.dll DirectXTexNet.dll libkraken.so libwwtools.so StbImageSharp.dll Resources/soundEvents.json; do
+            test -f "out/$f" || { echo "::error::$f is missing from the Linux output"; exit 1; }
+          done
+          for f in lib/Ijwhost.dll lib/texconv.dll kraken.dll wwtools.dll; do
+            test ! -e "out/$f" || { echo "::error::$f is Windows-only and should not be in the Linux output"; exit 1; }
+          done
+          test -x out/REDbridge || { echo "::error::REDbridge is not executable"; exit 1; }
+          for f in out/libdxtshim.so out/libgomp.so.1; do
+            newest=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+            echo "$f: glibc ${newest}"
+            [ "$(printf '%s\n2.35\n' "${newest}" | sort -V | tail -1)" = "2.35" ] || { echo "::error::$f needs glibc ${newest}, newer than 2.35"; exit 1; }
+          done
+
+      - name: Smoke check, no game (texture import and decode, pack, read back)
+        run: python3 -I tools/linux/smoke.py out "${RUNNER_TEMP}/smoke"
+
+      - name: Zip
+        run: |
+          # Not ZIP: zip reads that variable as its own options.
+          mkdir -p dist
+          zip_path="${PWD}/${LINUX_ZIP}"
+          (cd out && zip -qr -y "${zip_path}" .)
+          # What a Linux client looks for once it is unpacked: REDbridge at the root, executable.
+          zipinfo "${LINUX_ZIP}" REDbridge | grep -q '^-rwx' || { echo "::error::REDbridge is not at the root of the zip, or not executable in it"; exit 1; }
+          echo "$(zipinfo -1 "${LINUX_ZIP}" | wc -l) entries, $(stat -c %s "${LINUX_ZIP}") bytes"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: REDbridge-zip-linux
+          path: dist/REDbridge-*-linux-x64.zip
+          if-no-files-found: error
+
+  # With "Make a release" ticked, once every zip built: tags the commit and makes the GitHub release
+  # with all three. The zip job's checks (main, a new tag, the README, a CHANGELOG.md section) ran first.
   release:
     if: inputs.release
-    needs: [zip, selfcontained]
+    needs: [zip, selfcontained, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -190,14 +256,15 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Both zips are here
+      - name: All three zips are here
         run: |
           ls -la dist
           test -f "dist/REDbridge-${VERSION}-win-x64.zip" || { echo "::error::REDbridge-${VERSION}-win-x64.zip is missing"; exit 1; }
           test -f "dist/REDbridge-${VERSION}-win-x64-selfcontained.zip" || { echo "::error::REDbridge-${VERSION}-win-x64-selfcontained.zip is missing"; exit 1; }
+          test -f "dist/REDbridge-${VERSION}-linux-x64.zip" || { echo "::error::REDbridge-${VERSION}-linux-x64.zip is missing"; exit 1; }
 
       # Makes the tag too (--target: this commit).
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v${VERSION}" "dist/REDbridge-${VERSION}-win-x64.zip" "dist/REDbridge-${VERSION}-win-x64-selfcontained.zip" --target "${GITHUB_SHA}" --title "REDbridge ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md"
+        run: gh release create "v${VERSION}" "dist/REDbridge-${VERSION}-win-x64.zip" "dist/REDbridge-${VERSION}-win-x64-selfcontained.zip" "dist/REDbridge-${VERSION}-linux-x64.zip" --target "${GITHUB_SHA}" --title "REDbridge ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md"
