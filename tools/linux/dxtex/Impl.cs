@@ -132,16 +132,21 @@ internal static class Png
         s.Write(len);
     }
 
-    /// <summary>8-bit RGBA PNG with DirectXTex's colour-space chunk: sRGB (intent 0) or gAMA 1.0.</summary>
-    public static byte[] Encode(byte[] rgba, int w, int h, bool srgb)
+    /// <summary>
+    /// A PNG with DirectXTex's colour-space chunk: sRGB (intent 0) or gAMA 1.0. By default 8-bit RGBA;
+    /// <paramref name="row"/>, <paramref name="depth"/> and <paramref name="colorType"/> (0 grey, 6 RGBA)
+    /// for others, the rows already in PNG's byte order.
+    /// </summary>
+    public static byte[] Encode(byte[] rgba, int w, int h, bool srgb, int row = 0, int depth = 8, int colorType = 6)
     {
+        if (row == 0) row = w * 4;
         using var raw = new MemoryStream();
         using (var z = new ZLibStream(raw, CompressionLevel.Optimal, leaveOpen: true))
         {
             for (var y = 0; y < h; y++)
             {
                 z.WriteByte(0);
-                z.Write(rgba, y * w * 4, w * 4);
+                z.Write(rgba, y * row, row);
             }
         }
         using var png = new MemoryStream();
@@ -149,7 +154,7 @@ internal static class Png
         var ihdr = new byte[13];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr, w);
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), h);
-        ihdr[8] = 8; ihdr[9] = 6;
+        ihdr[8] = (byte)depth; ihdr[9] = (byte)colorType;
         Chunk(png, "IHDR", ihdr);
         if (srgb)
         {

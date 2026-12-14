@@ -149,7 +149,9 @@ public sealed partial class BridgeApi
             // WolvenKit saves textures as anything but DDS through Texconv.ConvertFromDdsAndSave, which
             // throws off Windows; it writes DDS, and Changed converts them to the format asked for.
             var xbm = args.Get<XbmExportArgs>();
-            var textureFormat = mesh.withMaterials ? mesh.MaterialUncookExtension : xbm.UncookExtension;
+            // A mesh's materials use the material format; anything else (an .xbm, a mask list) the texture
+            // format. withMaterials alone is true by default, so it sent an .xbm to the material format (png).
+            var textureFormat = ext.Equals("mesh", StringComparison.OrdinalIgnoreCase) && mesh.withMaterials ? mesh.MaterialUncookExtension : xbm.UncookExtension;
             if (textureFormat != EUncookExtension.dds)
             {
                 s_linuxTextures.Value = textureFormat;

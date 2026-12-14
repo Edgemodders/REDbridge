@@ -186,7 +186,7 @@ Run natively against the game, compared with the Windows build under Wine (`tool
 
 Built the same day on `linux-native`. The whole probe and the scratch check of the rest now pass natively, textures included. The only failure left is the Kraken size check (above). The Windows build from the same commit still passes the whole probe under Wine.
 
-- **Image reading and writing (WIC's part):** `tools/linux/dxtex/Wic.cs`. It reads with StbImageSharp (PNG, JPEG, BMP, TGA, GIF, PSD; public domain or MIT) and writes PNG itself (sRGB chunk, or gAMA 1.0 for linear, as DirectXTex's WIC code). JPEG and BMP are written with StbImageWriteSharp; TIFF and the other codecs refuse. sRGB is read from the PNG's sRGB chunk or gAMA 45455, as WIC does. The Linux `REDbridge.csproj` references both packages (only for `linux-x64`), since an assembly loaded from `lib/` resolves its dependencies from REDbridge's own list.
+- **Image reading and writing (WIC's part):** `tools/linux/dxtex/Wic.cs`. It reads with StbImageSharp (PNG, JPEG, BMP, TGA, GIF, PSD; public domain or MIT) and writes PNG itself (sRGB chunk, or gAMA 1.0 for linear, as DirectXTex's WIC code). JPEG and BMP are written with StbImageWriteSharp; TIFF and the other codecs refuse. sRGB is read from the PNG's sRGB chunk or gAMA 45455, as WIC does. (Since 2026-12-14 TIFF, 16-bit PNG and the EXIF colour space too: [the gaps closed](#texture-gaps-closed-2026-12-14).) The Linux `REDbridge.csproj` references both packages (only for `linux-x64`), since an assembly loaded from `lib/` resolves its dependencies from REDbridge's own list.
 - **Conversions through WIC:** WolvenKit converts with `TEX_FILTER_FORCE_WIC`, and WIC knows no sRGB, so on Windows a conversion between an sRGB format and a linear one only relabels the pixels. DirectXTex's own conversion changes the values instead (the first native import came out with 128 turned into 188). The shim's `dxt_convert_wic` copies WIC: it converts as if both formats were linear and relabels.
 - **GPU compression:** `RedImage.Compress` asks Direct3D 11 for the GPU, and on Linux loading `d3d11.dll` throws. `Program.cs` sets WolvenKit's own `s_deviceNotSupported` switch off Windows, so BC6H and BC7 go to DirectXTex's CPU path.
 - **The guard on `ConvertFromDdsAndSave`, without patching WolvenKit:** off Windows, `project.export` asks WolvenKit for DDS (which needs no conversion). Afterwards `LinuxFixups` in `BridgeApi.Modkit.cs` converts the new DDS files to the format asked for through `RedImage`, as `ConvertFromDdsAndSave` does on Windows. It does the same for a single `.xbm` export.
@@ -201,7 +201,7 @@ Compared with the Windows build under Wine on the same PC:
 | Mesh export with materials (`s1_001_wa_boot__dawn.mesh`, PNG) | **104 files at the same 104 paths**. 79 images: 67 identical, 12 within 2 per channel. GLB byte-identical. Both `.masklist` files identical | The 21 JSON files differ only in `MaterialRepo` (the folder), `ExportedDateTime` and line endings (LF on Linux) |
 | `texture.imageToPng`, `.xbm` export | Pass | |
 
-Left for textures: JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF writing.
+Left for textures: JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF writing. All closed on 2026-12-14 (below).
 
 ### In game (2026-12-14)
 
@@ -231,6 +231,28 @@ The probe got a sound import step (both platforms): the first sound in the game'
 
 Unverified in game: that the game plays a sound imported on Linux (the same hand test as on Windows, EDGEwave's).
 
+### Texture gaps closed (2026-12-14)
+
+Three gaps were listed. A fourth turned up: StbImageSharp reads no TIFF, so a `.tiff` import and `texture.imageToPng` of one failed on Linux, not only TIFF writing. `tools/linux/dxtex/Codecs.cs` (no dependencies) now does what WIC does for DirectXTex, by DirectXTex's own rules (`DirectXTexWIC.cpp`):
+
+| | Linux now | As on Windows |
+|---|---|---|
+| 16-bit PNG | Grey as `R16_UNORM`, anything else (grey and alpha, RGB, RGBA, a tRNS colour) as `R16G16B16A16_UNORM`; interlaced too | WIC's 16bppGray and 64bppRGBA |
+| TIFF reading | First image; 8 or 16 bits; strips or tiles; none, LZW, Deflate, PackBits; horizontal prediction; either byte order; grey, grey and alpha, RGB, RGBA, 8-bit palette. Refused with a message: floating point, CMYK, YCbCr, 1-bit, separate planes, BigTIFF | WIC reads more (floating point, CMYK) |
+| TIFF writing | Baseline, uncompressed, one strip; grey or RGBA at 8 or 16 bits; alpha kept | WIC's encoder |
+| PNG writing | Grey stays grey, 16 bits stay 16 (was always 8-bit RGBA) | The same |
+| EXIF colour space (tag 40961) | Read from JPEG (APP1) and TIFF: 1 is sRGB, another value linear, none leaves it to `DEFAULT_SRGB`; written into JPEG and TIFF for an sRGB image | The same |
+
+**And a Linux bug in export:** `project.export` of an `.xbm` with `textureFormat` wrote PNG whatever was asked. The Linux branch (WolvenKit writes DDS off Windows, REDbridge converts it after) picked the mesh material format whenever `withMaterials` was set, which it is by default. It now picks the material format only for a `.mesh`.
+
+**Checks (Linux laptop):**
+
+- 19 test images through both builds, the Windows one under Wine as the reference (Wine's WIC): 16-bit PNGs (grey, RGB, grey and alpha, RGB with tRNS, RGBA interlaced); TIFFs (RGB none, RGBA LZW, RGB Deflate, RGBA PackBits, RGB LZW with prediction, grey LZW, palette, 16-bit grey Deflate; written by hand: big-endian 16-bit RGB in 32x32 tiles with Deflate and prediction, big-endian strips with PackBits); JPEGs with EXIF sRGB, uncalibrated and none. `texture.imageToPng`: **identical pixels, bit depth and channels on every PNG and TIFF**; JPEG within 3 (the two decoders, as before). `project.import` then `texture.fileToPng`: each build as near the source as the other (BC7 from the two builds differs by up to 26 on these test images; palette 22 on Linux, 35 under Wine).
+- Exports of one texture as PNG, TIFF, JPEG and BMP: all four formats now; pixels within 9 of Wine's. Wine's TIFF and BMP drop the alpha; Linux keeps it, as DirectXTex asks of Windows (BMP's V5 header; WIC's TIFF encoder takes RGBA). Unverified on a real Windows PC.
+- Wine's WIC writes no `sRGB`/`gAMA` chunk and no EXIF, so the colour-space chunks and tags follow DirectXTex's source, not Wine: the JPEG with EXIF sRGB came out with an `sRGB` chunk, the uncalibrated and plain ones with `gAMA` 1.0.
+- A round trip of every writer through DirectXTexNet's API (R16, R16G16B16A16, R8, R8G8B8A8 sRGB, as TIFF and PNG, read back): identical pixels and formats; PIL reads every TIFF, and the sRGB one has ColorSpace 1.
+- The smoke check (CI) adds a 16-bit interlaced PNG and the big-endian tiled 16-bit TIFF, both read back sample for sample. The full probe against game 2.51: exit 0, 61.9 s, only the known Kraken size soft fail.
+
 ### Keys (2026-12-14)
 
 DPAPI is Windows only, so on Linux `keys.*` keep each key in the desktop's **Secret Service**: GNOME Keyring (Pop!_OS, Ubuntu, Fedora) or KWallet 5.97 and later, the store browsers and VS Code use on Linux. Encrypted at rest with the login password and unlocked at login, as DPAPI is. `SecretService.cs` calls libsecret (`libsecret-1.so.0`, on every GNOME and KDE desktop) through its non-variadic calls, since .NET cannot call C varargs on Linux. One item per service in the login keyring, labelled `Edgemodders key: <name>`, with the attributes `xdg:schema = org.edgemodders.Key` and `service = <id>`, so a modder can set one with no tool:
@@ -250,7 +272,7 @@ Not shared with the game's Proton prefix: REDnode in the game keeps its keys wit
 | Spike: one `.xbm` to PNG through a Linux `DirectXTexNetImpl.dll` | **Done 2026-12-12**: identical pixels (above) | done |
 | Textures: image reading, import, WolvenKit's guard, the comparison | **Done 2026-12-12** (above) | done |
 | Textures: CI building `libdxtshim.so` | **Done 2026-12-14**: the release workflow's `linux` job (below) | done |
-| Textures: the small gaps left (JPEG EXIF sRGB, 16-bit PNG, TIFF writing) | | 1 to 2 days |
+| Textures: the small gaps left (JPEG EXIF sRGB, 16-bit PNG, TIFF writing) | **Done 2026-12-14** ([the gaps closed](#texture-gaps-closed-2026-12-14)); TIFF reading was missing too, and a Linux export ignored `textureFormat` | done |
 | Paths: the depot/disk helper, the audit, `\` from clients | **Done 2026-12-14** (`Paths.cs`, [Paths](#paths)) | done |
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | **Done 2026-12-14** ([Sound import](#sound-import-2026-12-14)) | done |
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | **Done 2026-12-14**: the Secret Service through libsecret ([Keys](#keys-2026-12-14)) | done |

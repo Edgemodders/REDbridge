@@ -1,6 +1,7 @@
-// What WIC does for DirectXTex on Windows: reading and writing PNG, JPEG and BMP (StbImageSharp and
-// StbImageWriteSharp, Unlicense or MIT), with DirectXTex's colour-space rules (DirectXTexWIC.cpp).
-// TIFF, GIF, WMP, ICO and HEIF refuse. 16-bit PNGs come in as 8 bits (Windows keeps 16).
+// What WIC does for DirectXTex on Windows: reading PNG (8 and 16 bits), JPEG, BMP and TIFF, and writing
+// PNG, JPEG, BMP and TIFF, with DirectXTex's colour-space rules (DirectXTexWIC.cpp). StbImageSharp and
+// StbImageWriteSharp (Unlicense or MIT) for 8-bit PNG, JPEG and BMP; Codecs.cs for 16-bit PNG, TIFF and
+// the EXIF colour space. GIF, WMP, ICO and HEIF refuse.
 using System.Runtime.InteropServices;
 using StbImageSharp;
 using StbImageWriteSharp;
@@ -9,23 +10,40 @@ namespace DirectXTexNet;
 
 internal static class Wic
 {
-    /// <summary>A decoded image as DirectXTex's WIC loader would give it: R8_UNORM for grey, R8G8B8A8 otherwise.</summary>
+    private static COMException NotAnImage() => new("Not an image WIC can read on Linux (PNG, JPEG, BMP, TIFF)", unchecked((int)0x88982F50));
+
+    /// <summary>
+    /// The image as DirectXTex's WIC loader gives it: 8-bit as R8_UNORM (grey) or R8G8B8A8, 16-bit
+    /// as R16_UNORM or R16G16B16A16_UNORM; the sRGB variant for 8-bit colour when the file or the flags say so.
+    /// </summary>
+    private static Pixels Decode(byte[] bytes, WIC_FLAGS flags)
+    {
+        Pixels px;
+        if (Codecs.IsTiff(bytes)) px = Codecs.DecodeTiff(bytes);
+        else if (Codecs.PngDepth(bytes) == 16) px = Codecs.DecodePng16(bytes);
+        else
+        {
+            var info = ImageInfo.FromStream(new MemoryStream(bytes)) ?? throw NotAnImage();
+            var grey = info.ColorComponents == StbImageSharp.ColorComponents.Grey;
+            var img = ImageResult.FromMemory(bytes, grey ? StbImageSharp.ColorComponents.Grey : StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+            px = new Pixels(img.Width, img.Height, grey ? DXGI_FORMAT.R8_UNORM : DXGI_FORMAT.R8G8B8A8_UNORM, img.Data);
+        }
+        return (flags & WIC_FLAGS.FORCE_RGB) != 0 ? px.ToRgba() : px;
+    }
+
+    private static DXGI_FORMAT FormatOf(Pixels px, byte[] bytes, WIC_FLAGS flags) =>
+        // DXGI has sRGB only for the 8-bit colour format.
+        px.Format == DXGI_FORMAT.R8G8B8A8_UNORM && IsSrgb(bytes, flags) ? DXGI_FORMAT.R8G8B8A8_UNORM_SRGB : px.Format;
+
     public static ScratchImage Load(byte[] bytes, WIC_FLAGS flags, out TexMetadata metadata)
     {
-        var info = ImageInfo.FromStream(new MemoryStream(bytes)) ?? throw new COMException("Not an image WIC can read on Linux (PNG, JPEG, BMP)", unchecked((int)0x88982F50));
-        var grey = info.ColorComponents == StbImageSharp.ColorComponents.Grey && (flags & WIC_FLAGS.FORCE_RGB) == 0;
-        var img = ImageResult.FromMemory(bytes, grey ? StbImageSharp.ColorComponents.Grey : StbImageSharp.ColorComponents.RedGreenBlueAlpha);
-        var format = grey ? DXGI_FORMAT.R8_UNORM : DXGI_FORMAT.R8G8B8A8_UNORM;
-        if (IsSrgb(bytes, flags))
-        {
-            format = grey ? DXGI_FORMAT.R8_UNORM : DXGI_FORMAT.R8G8B8A8_UNORM_SRGB; // DXGI has no sRGB R8
-        }
-        var s = TexHelper.Instance.Initialize2D(format, img.Width, img.Height, 1, 1, CP_FLAGS.NONE);
+        var px = Decode(bytes, flags);
+        var s = TexHelper.Instance.Initialize2D(FormatOf(px, bytes, flags), px.Width, px.Height, 1, 1, CP_FLAGS.NONE);
         var dst = s.GetImage(0);
-        var row = img.Width * (grey ? 1 : 4);
-        for (var y = 0; y < img.Height; y++)
+        var row = px.Width * px.BytesPerPixel;
+        for (var y = 0; y < px.Height; y++)
         {
-            Marshal.Copy(img.Data, y * row, dst.Pixels + (nint)(y * dst.RowPitch), row);
+            Marshal.Copy(px.Data, y * row, dst.Pixels + (nint)(y * dst.RowPitch), row);
         }
         metadata = s.GetMetadata();
         return s;
@@ -33,16 +51,21 @@ internal static class Wic
 
     public static TexMetadata Metadata(byte[] bytes, WIC_FLAGS flags)
     {
-        var info = ImageInfo.FromStream(new MemoryStream(bytes)) ?? throw new COMException("Not an image WIC can read on Linux (PNG, JPEG, BMP)", unchecked((int)0x88982F50));
+        if (Codecs.IsTiff(bytes) || Codecs.PngDepth(bytes) == 16)
+        {
+            var px = Decode(bytes, flags);
+            return new TexMetadata(px.Width, px.Height, 1, 1, 1, 0, 0, FormatOf(px, bytes, flags), TEX_DIMENSION.TEXTURE2D);
+        }
+        var info = ImageInfo.FromStream(new MemoryStream(bytes)) ?? throw NotAnImage();
         var grey = info.ColorComponents == StbImageSharp.ColorComponents.Grey && (flags & WIC_FLAGS.FORCE_RGB) == 0;
         var format = grey ? DXGI_FORMAT.R8_UNORM : IsSrgb(bytes, flags) ? DXGI_FORMAT.R8G8B8A8_UNORM_SRGB : DXGI_FORMAT.R8G8B8A8_UNORM;
         return new TexMetadata(info.Width, info.Height, 1, 1, 1, 0, 0, format, TEX_DIMENSION.TEXTURE2D);
     }
 
     /// <summary>
-    /// DirectXTex's rule: for a PNG, an sRGB chunk, or gAMA of 45455 (1/2.2), means sRGB, else
-    /// DEFAULT_SRGB decides. Other formats: DEFAULT_SRGB (Windows also reads a JPEG's EXIF colour
-    /// space; not done here).
+    /// DirectXTex's rule: a PNG's sRGB chunk, or gAMA of 45455 (1/2.2), means sRGB; a JPEG's or a
+    /// TIFF's EXIF ColorSpace (tag 40961) of 1 means sRGB and any other value not; without the
+    /// chunk or tag, DEFAULT_SRGB decides. The FORCE and IGNORE flags win.
     /// </summary>
     private static bool IsSrgb(byte[] bytes, WIC_FLAGS flags)
     {
@@ -50,7 +73,9 @@ internal static class Wic
         if ((flags & WIC_FLAGS.FORCE_SRGB) != 0) return true;
         if ((flags & WIC_FLAGS.IGNORE_SRGB) != 0) return false;
         var fallback = (flags & WIC_FLAGS.DEFAULT_SRGB) != 0;
-        if (bytes.Length < 8 || bytes[0] != 0x89 || bytes[1] != (byte)'P') return fallback;
+        if (Codecs.IsJpeg(bytes)) return Codecs.JpegColorSpace(bytes) is { } cs ? cs == 1 : fallback;
+        if (Codecs.IsTiff(bytes)) return Codecs.TiffColorSpace(bytes) is { } ts ? ts == 1 : fallback;
+        if (!Codecs.IsPng(bytes)) return fallback;
         var p = 8;
         while (p + 8 <= bytes.Length)
         {
@@ -64,45 +89,56 @@ internal static class Wic
         return fallback;
     }
 
-    /// <summary>One image as 8-bit RGBA bytes, converted when needed.</summary>
-    private static (byte[] Data, int Width, int Height, bool Srgb) Rgba(ScratchImage s, int index)
+    /// <summary>
+    /// One image's pixels for an encoder. PNG and TIFF keep grey and 16 bits, as WIC's encoders take
+    /// R8, R16 and R16G16B16A16 as they are; everything else, and JPEG and BMP always, as 8-bit RGBA.
+    /// </summary>
+    private static (Pixels Px, bool Srgb) PixelsOf(ScratchImage s, int index, bool keepDepth)
     {
         var img = s.GetImage(index);
         var srgb = TexHelper.Instance.IsSRGB(img.Format);
+        var keep = keepDepth && img.Format is DXGI_FORMAT.R8_UNORM or DXGI_FORMAT.R16_UNORM or DXGI_FORMAT.R16G16B16A16_UNORM;
         ScratchImage conv = null;
-        if (img.Format is not (DXGI_FORMAT.R8G8B8A8_UNORM or DXGI_FORMAT.R8G8B8A8_UNORM_SRGB))
+        if (!keep && img.Format is not (DXGI_FORMAT.R8G8B8A8_UNORM or DXGI_FORMAT.R8G8B8A8_UNORM_SRGB))
         {
-            if (TexHelper.Instance.IsCompressed(img.Format))
-            {
-                conv = s.Decompress(index, srgb ? DXGI_FORMAT.R8G8B8A8_UNORM_SRGB : DXGI_FORMAT.R8G8B8A8_UNORM);
-            }
-            else
-            {
-                conv = s.Convert(index, srgb ? DXGI_FORMAT.R8G8B8A8_UNORM_SRGB : DXGI_FORMAT.R8G8B8A8_UNORM, TEX_FILTER_FLAGS.DEFAULT, 0.5f);
-            }
+            var target = srgb ? DXGI_FORMAT.R8G8B8A8_UNORM_SRGB : DXGI_FORMAT.R8G8B8A8_UNORM;
+            conv = TexHelper.Instance.IsCompressed(img.Format) ? s.Decompress(index, target) : s.Convert(index, target, TEX_FILTER_FLAGS.DEFAULT, 0.5f);
             img = conv.GetImage(0);
         }
-        var data = new byte[img.Width * img.Height * 4];
+        var format = img.Format == DXGI_FORMAT.R8G8B8A8_UNORM_SRGB ? DXGI_FORMAT.R8G8B8A8_UNORM : img.Format;
+        var px = new Pixels(img.Width, img.Height, format, []);
+        var row = img.Width * px.BytesPerPixel;
+        var data = new byte[row * img.Height];
         for (var y = 0; y < img.Height; y++)
         {
-            Marshal.Copy(img.Pixels + (nint)(y * img.RowPitch), data, y * img.Width * 4, img.Width * 4);
+            Marshal.Copy(img.Pixels + (nint)(y * img.RowPitch), data, y * row, row);
         }
         conv?.Dispose();
-        return (data, img.Width, img.Height, srgb);
+        return (px with { Data = data }, srgb);
     }
 
     public static byte[] Save(ScratchImage s, int index, WIC_FLAGS flags, Guid codec)
     {
-        var (data, w, h, srgb) = Rgba(s, index);
+        var keepDepth = codec == Png.Png_ || codec == Png.Tiff;
+        if (!keepDepth && codec != Png.Jpeg && codec != Png.Bmp)
+        {
+            throw new NotSupportedException($"DirectXTexNet on Linux: saving as WIC container {codec} (PNG, JPEG, BMP and TIFF only)");
+        }
+        var (px, srgb) = PixelsOf(s, index, keepDepth);
         if ((flags & WIC_FLAGS.FORCE_LINEAR) != 0) srgb = false;
         else if ((flags & WIC_FLAGS.FORCE_SRGB) != 0) srgb = true;
-        if (codec == Png.Png_) return Png.Encode(data, w, h, srgb);
+        if (codec == Png.Png_) return Codecs.EncodePng(px, srgb);
+        if (codec == Png.Tiff) return Codecs.EncodeTiff(px, srgb);
         using var ms = new MemoryStream();
         var writer = new ImageWriter();
-        if (codec == Png.Jpeg) writer.WriteJpg(data, w, h, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, ms, 90);
-        else if (codec == Png.Bmp) writer.WriteBmp(data, w, h, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, ms);
-        else throw new NotSupportedException($"DirectXTexNet on Linux: saving as WIC container {codec} (PNG, JPEG and BMP only)");
-        return ms.ToArray();
+        if (codec == Png.Bmp)
+        {
+            writer.WriteBmp(px.Data, px.Width, px.Height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, ms);
+            return ms.ToArray();
+        }
+        writer.WriteJpg(px.Data, px.Width, px.Height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, ms, 90);
+        // WIC's encoder writes EXIF ColorSpace = 1 for an sRGB image (DirectXTex's EncodeImage).
+        return srgb ? Codecs.JpegWithSrgb(ms.ToArray()) : ms.ToArray();
     }
 }
 

@@ -7,8 +7,9 @@ WolvenKit's `DirectXTexNet.dll` (a managed front) loads `lib/DirectXTexNetImpl.d
 | File | What |
 |---|---|
 | `dxtex/dxtshim.cpp` | The C surface over DirectXTex (load and save DDS and TGA, convert, compress, decompress, flip, mips, format queries) |
-| `dxtex/Impl.cs` | `TexHelperImpl` and `ScratchImageImpl`, the members WolvenKit's texture path uses; PNG written by hand as 8-bit RGBA |
-| `dxtex/Wic.cs` | What WIC does on Windows: images read with StbImageSharp, PNG written by `Impl.cs`, JPEG and BMP with StbImageWriteSharp |
+| `dxtex/Impl.cs` | `TexHelperImpl` and `ScratchImageImpl`, the members WolvenKit's texture path uses; the PNG writer (8 or 16 bits, grey or RGBA) |
+| `dxtex/Wic.cs` | What WIC does on Windows: which reader and writer each file takes, DirectXTex's colour-space rules. 8-bit PNG, JPEG and BMP read with StbImageSharp; JPEG and BMP written with StbImageWriteSharp |
+| `dxtex/Codecs.cs` | 16-bit PNG reading, TIFF reading and writing, the EXIF colour space of JPEG and TIFF, no dependencies |
 | `dxtex/make-stubs.py` | Writes `Stubs.g.cs` from `StubGen.cs`'s output, leaving out every member marked `// impl:` in the folder's `.cs` files |
 | `build-directxtex.sh` | Builds DirectXTex, DirectXMath and DirectX-Headers for Linux at pinned commits, with .NET's `sal.h` checked by its hash |
 | `build.sh` | Builds the shim and the implementation into a `linux-x64` publish and takes out the Windows-only files (after `build-directxtex.sh`) |

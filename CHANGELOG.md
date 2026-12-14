@@ -18,7 +18,7 @@ How to keep it:
 
 ### Other
 
-- Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and paths that hold on Linux (`Paths.cs`: a disk path given with `\` works, and a loose file named in another case than its game path is found). `sound.importWavs` runs opus-tools built for Linux (in the Linux zip), or the system's. On Linux the `keys` methods keep keys in the desktop's Secret Service (GNOME Keyring or KWallet, through libsecret) rather than DPAPI files: `SecretService.cs`. `window.*` off Windows answer that they are for Windows only, before the `--windows` check. Nothing changes on Windows. Results in docs/linux.md.
+- Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and paths that hold on Linux (`Paths.cs`: a disk path given with `\` works, and a loose file named in another case than its game path is found). `sound.importWavs` runs opus-tools built for Linux (in the Linux zip), or the system's. On Linux the `keys` methods keep keys in the desktop's Secret Service (GNOME Keyring or KWallet, through libsecret) rather than DPAPI files: `SecretService.cs`. `window.*` off Windows answer that they are for Windows only, before the `--windows` check. Linux images now read and write as WIC does on Windows: TIFF (read and write), 16-bit PNG, the EXIF colour space (`dxtex/Codecs.cs`); and a Linux export of an `.xbm` honours `textureFormat` (it wrote PNG). Nothing changes on Windows. Results in docs/linux.md.
 
 ## 0.23.0 (2026-12-04)
 
