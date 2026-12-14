@@ -39,9 +39,9 @@ public sealed partial class BridgeApi
     public sealed class SceneObject
     {
         public string Id { get; set; } = "";
-        /// <summary>mesh, entity or light.</summary>
+        /// <summary>mesh, entity, light, particle, effect, decal or occluder.</summary>
         public string Kind { get; set; } = "mesh";
-        /// <summary>The game path of the mesh or entity template; none for a light.</summary>
+        /// <summary>The game path of the mesh, entity template, particle system (.particle), effect (.effect) or decal material (.mi); none for a light; for an occluder, its mesh, by default the game's editor box.</summary>
         public string? Resource { get; set; }
         public string? Appearance { get; set; }
         /// <summary>A mesh that stops V, bullets and cars, baked as a kinematic instanced destructible mesh node (issue #15).</summary>
@@ -119,13 +119,19 @@ public sealed partial class BridgeApi
 
     /// <summary>
     /// Node flags and streaming priority seen on most base-game nodes of each type in 2.5's exterior sectors
-    /// (12 sectors sampled on 2026-10-25).
+    /// (12 sectors sampled on 2026-10-25); particles, effects, occluders and decals from 2.51's (2026-12-14:
+    /// the game keeps its own decals only cooked, so a decal's are those of its cooked decals, less the
+    /// flag that culls them always).
     /// </summary>
     private static readonly Dictionary<string, (Enums.ENodeFlags Flags, ulong Priority)> NodeSetup = new()
     {
         ["mesh"] = (Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_Culling_IsCullable | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 1),
         ["entity"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_Culling_IsCullable | Enums.ENodeFlags.FLAG_Culling_IsForceCulledNearPeripheral, 21),
         ["light"] = (Enums.ENodeFlags.FLAG_Building, 1),
+        ["particle"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building, 1),
+        ["effect"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building, 1),
+        ["occluder"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 1),
+        ["decal"] = (Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_Culling_IsCullable, 1),
     };
 
     private const uint NodeDataBufferFlags = 7471104; // as on base-game 2.5 sectors
@@ -208,9 +214,20 @@ public sealed partial class BridgeApi
             }
             if (!NodeSetup.ContainsKey(o.Kind))
             {
-                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity or light");
+                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal or occluder");
             }
-            if (o.Kind != "light" && string.IsNullOrEmpty(o.Resource))
+            if (o.Kind == "occluder" && o.Props?.TryGetValue("type", out var occluderType) == true)
+            {
+                try
+                {
+                    OccluderTypeOf(occluderType.ValueKind == JsonValueKind.String ? occluderType.GetString()! : occluderType.GetRawText());
+                }
+                catch (InvalidDataException e)
+                {
+                    errors.Add($"{label}: {e.Message}");
+                }
+            }
+            if (NodeSetup.ContainsKey(o.Kind) && !NeedsNoResource(o.Kind) && string.IsNullOrEmpty(o.Resource))
             {
                 errors.Add($"{label}: a {o.Kind} needs a resource path");
             }
@@ -279,10 +296,15 @@ public sealed partial class BridgeApi
             for (var i = 0; i < model.Objects.Count; i++)
             {
                 var o = model.Objects[i];
-                var local = o.Bounds ?? ((gameLoaded || !mods.IsEmpty) && o.Kind != "light" ? TryReadBounds(o.Resource!, mods, warnings) : null) ?? new Bounds([-0.5f, -0.5f, 0f], [0.5f, 0.5f, 1f]);
-                var world = o.Kind == "light" ? PointBounds(o.Transform.Position) : WorldBounds(local, o.Transform);
+                // A decal projects through, and an editor occluder fills, a 1 m box around its position, scaled by the node.
+                var centred = new Bounds([-0.5f, -0.5f, -0.5f], [0.5f, 0.5f, 0.5f]);
+                var local = o.Bounds
+                    ?? (o.Kind == "decal" || (o.Kind == "occluder" && string.IsNullOrEmpty(o.Resource)) ? centred : null)
+                    ?? ((gameLoaded || !mods.IsEmpty) && !IsPointKind(o.Kind) ? TryReadBounds(o.Resource!, mods, warnings) : null)
+                    ?? new Bounds([-0.5f, -0.5f, 0f], [0.5f, 0.5f, 1f]);
+                var world = IsPointKind(o.Kind) ? PointBounds(o.Transform.Position) : WorldBounds(local, o.Transform);
                 var size = Math.Max(Math.Max(world.Max[0] - world.Min[0], world.Max[1] - world.Min[1]), world.Max[2] - world.Min[2]);
-                var primary = o.Streaming?.Primary ?? Math.Clamp(size * 11f, 40f, 400f);
+                var primary = o.Streaming?.Primary ?? DefaultStreaming(o) ?? Math.Clamp(size * 11f, 40f, 400f);
                 var secondary = o.Streaming?.Secondary ?? primary * 0.8f;
                 largestRange = Math.Max(largestRange, Math.Max(primary, secondary));
 
@@ -444,10 +466,11 @@ public sealed partial class BridgeApi
                 };
                 var color = Prop(p, "color", new float[] { 255, 255, 255 });
                 light.Color = new CColor { Red = (byte)Math.Clamp(color[0], 0, 255), Green = (byte)Math.Clamp(color[1], 0, 255), Blue = (byte)Math.Clamp(color[2], 0, 255), Alpha = 255 };
+                LightExtras(light, p);
                 return light;
             }
             default:
-                throw new InvalidDataException($"kind '{o.Kind}'");
+                return ExtraKindNode(o) ?? throw new InvalidDataException($"kind '{o.Kind}'");
         }
     }
 

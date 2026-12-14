@@ -115,6 +115,22 @@ A texture group name works the same way (`"TEXG_Generic_Data"`). An object, `{ "
 
 `layer` is the layer's index in the `.mlmask`. That counts the white layer 0 WolvenKit adds when the first file's name does not end in `_0`. With two sizes or one, `scaled` is empty. Checked by `tools/mask-check.py` (an import read back with `project.export`), not yet in the game.
 
+## Scene kinds
+
+`sector.build` bakes each object of an [EDGEbuilder scene](https://edgemodders.github.io/EDGEbuilder/scene.html) into a node of its `kind`. Its `props` set the node's own values. The defaults are what the game's own 2.51 sectors hold for each kind (read on 2026-12-14). Without `streaming.primary`, the node streams in at the distance given here.
+
+| `kind` | `resource` | `props` (defaults) | Streams in at |
+|---|---|---|---|
+| `mesh` | a `.mesh` | none; `solid: true` on the object for a mesh that stops V | 11 × its size, 40 to 400 m |
+| `entity` | an `.ent` | none | 11 × its size, 40 to 400 m |
+| `light` | none | `type` (`point`, `spot`, `area`), `color` [r, g, b] 0 to 255, `intensity` (100), `radius` (5), `innerAngle` (30), `outerAngle` (45), `ev` (0), `temperature` (-1), `autoHide` (9 × radius, 15 to 400 m), `shadows` (false), `clampAttenuation` (true) | `autoHide` + 5 m |
+| `particle` | a `.particle` | `autoHide` (-1, the game decides), `autoHideRange` (2), `emissionRate` (0) | 25 m |
+| `effect` | an `.effect` | `streamingOverride` (0) | 30 m |
+| `decal` | a decal material, `.mi` | `alpha` (1), `color` [r, g, b] 0 to 1 (white), `autoHide` (25), `flipX`, `flipY`, `stretch` (false), `roughnessScale` (1), `normalThreshold` (1) | `autoHide` + 5 m |
+| `occluder` | a mesh; the game's editor box by default | `type` (`Default`, `None`, `Detail`, `MinorInterior`, `MajorInterior`, `Exterior`), `autoHideScale` (0 to 255, 255) | 11 × its size, 40 to 400 m |
+
+A decal projects through its node's box, and the editor box occluder fills it, so the object's `scale` is its size in metres. Checked by the probe (each kind written and read back); not yet tried in the game. The game keeps its own decals only in cooked form (`worldCookedStaticDecalNode`), so whether 2.51 draws a plain decal node is unverified.
+
 ## Repository layout
 
 | Path | Contents |
@@ -157,7 +173,9 @@ REDbridge pins a WolvenKit version and tracks its releases. Changes that make Wo
 
 ## Legal
 
-REDbridge links WolvenKit's libraries, which are GPL-3.0, so REDbridge is GPL-3.0 (version 3 only). REDcode's extensions talk to it only over stdio and keep their own license. This repository contains no game files and no data extracted from them. Single-player modding only.
+REDbridge links WolvenKit's libraries, which are GPL-3.0, so REDbridge is GPL-3.0 (version 3 only). REDcode's extensions talk to it only over stdio and keep their own license.
+
+Parts of REDbridge are adapted from [NCWE-CE](https://github.com/Open2077/NCWE-CE) (Night City World Editor), by the Open//77 team, GPL-3.0-only. Each such file keeps a notice naming NCWE and the commit it came from: `src/REDbridge/BridgeApi.SectorKinds.cs` (the scene kinds above). This repository contains no game files and no data extracted from them. Single-player modding only.
 
 ## License
 

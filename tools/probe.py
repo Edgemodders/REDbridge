@@ -204,6 +204,46 @@ def main():
             print("   bad scene refused:", str(e).splitlines()[0][:100], "...")
             assert not os.path.exists(os.path.join(project, "source", "archive", "edgebuilder", "bad"))
 
+        # More kinds (2026-12-14): particles, effects, decals and occluders, and a light's hide distance,
+        # with the defaults base-game 2.51 sectors hold. Game paths seen in 2.51's own sectors.
+        at = lambda x, s=1: {"position": [x, 1510.0, 20.0], "rotation": [0, 0, 0, 1], "scale": [s, s, s]}
+        kinds_scene = {"format": 1, "name": "Probe Kinds", "objects": [
+            {"id": "lamp", "kind": "light", "props": {"type": "point", "radius": 6}, "transform": at(-1200.0)},
+            {"id": "lamp_near", "kind": "light", "props": {"radius": 6, "autoHide": 20, "shadows": True}, "transform": at(-1199.0)},
+            {"id": "flies", "kind": "particle", "resource": "base\\fx\\environment\\insects\\e_flies.particle", "transform": at(-1198.0)},
+            {"id": "sparks", "kind": "effect", "resource": "base\\fx\\environment\\sparks\\e_sparks_cable_electric_failure_small_02.effect", "transform": at(-1197.0)},
+            {"id": "dirt", "kind": "decal", "resource": "base\\surfaces\\textures\\decals\\dirt\\dirt_h.mi", "props": {"alpha": 0.5, "color": [1, 0.5, 0.25], "flipX": True}, "transform": at(-1196.0, 2)},
+            {"id": "wall", "kind": "occluder", "props": {"type": "Exterior", "autoHideScale": 200}, "transform": at(-1195.0, 4)},
+        ]}
+        kb = step("sector.build (particle, effect, decal, occluder, lights)", lambda: b.call("sector.build", project=project, scene=kinds_scene))
+        assert kb["nodes"] == 6 and not kb["warnings"], kb
+        kroot = json.loads(b.call("cr2w.fileToJson", file=kb["sector"])["json"])["Data"]["RootChunk"]
+        kn = [n["Data"] for n in kroot["nodes"]]
+        kd = kroot["nodeData"]["Data"]
+        assert [n["$type"] for n in kn] == ["worldStaticLightNode", "worldStaticLightNode", "worldStaticParticleNode", "worldEffectNode", "worldStaticDecalNode", "worldStaticOccluderMeshNode"], [n["$type"] for n in kn]
+        # A light hides at 9 times its radius unless the scene says, and streams in 5 m beyond.
+        assert kn[0]["autoHideDistance"] == 54 and kd[0]["streamingDistance"] == 59 and kn[0]["clampAttenuation"] == 1 and kn[0]["enableLocalShadows"] == 0, (kn[0]["autoHideDistance"], kd[0]["streamingDistance"])
+        assert kn[1]["autoHideDistance"] == 20 and kd[1]["streamingDistance"] == 25 and kn[1]["enableLocalShadows"] == 1, kn[1]
+        assert kn[2]["particleSystem"]["DepotPath"]["$value"] == kinds_scene["objects"][2]["resource"] and kn[2]["forcedAutoHideDistance"] == -1, kn[2]
+        assert kd[2]["streamingDistance"] == 25 and kd[2]["nodeFlags"] == "FLAG_AllowForceStreamIn, FLAG_Building", kd[2]
+        assert kn[3]["effect"]["DepotPath"]["$value"] == kinds_scene["objects"][3]["resource"] and kd[3]["streamingDistance"] == 30, (kn[3], kd[3])
+        dec = kn[4]
+        assert dec["material"]["DepotPath"]["$value"] == kinds_scene["objects"][4]["resource"] and dec["alpha"] == 0.5 and dec["horizontalFlip"] == 1, dec
+        assert dec["diffuseColorScale"]["Green"] == 0.5 and dec["autoHideDistance"] == 25 and dec["forcedAutoHideDistance"] == 25 and kd[4]["streamingDistance"] == 30, dec
+        occ = kn[5]
+        assert occ["mesh"]["DepotPath"]["$value"] == "engine\\meshes\\editor\\box_occluder.w2mesh" and occ["occluderType"] == "Exterior" and occ["autohideDistanceScale"] == 200, occ
+        assert kd[5]["scale"]["X"] == 4 and kd[5]["nodeFlags"] == "FLAG_AllowForceStreamIn, FLAG_Building, FLAG_AllowDistanceBoosting", kd[5]
+        print("   streaming:", [d["streamingDistance"] for d in kd], "light hides at", [kn[0]["autoHideDistance"], kn[1]["autoHideDistance"]], "box:", kb["streamingBox"])
+        kinds_back = step("sector.nodes (the kinds, root)", lambda: b.call("sector.nodes", path=kb["sectorPath"], root=os.path.join(project, "source", "archive")))
+        assert [i["kind"] for i in kinds_back["items"]] == [n["$type"] for n in kn], kinds_back["items"]
+        for bad, why in [({"id": "o", "kind": "occluder", "props": {"type": "Sometimes"}}, "occluder type"), ({"id": "p", "kind": "particle"}, "needs a resource")]:
+            try:
+                b.call("sector.build", project=project, name="bad_kind", scene={"format": 1, "objects": [dict(bad, transform=at(0.0))]})
+                raise AssertionError(f"accepted: {bad}")
+            except RuntimeError as e:
+                assert why in str(e), str(e)
+        print("   refused: a bad occluder type, a particle without its file")
+
         # Mod files (issue #12): mesh.info and sector.build read a project's loose files and a mod's archive.
         loose = os.path.join(project, "source", "archive")
         copy_mesh, copy_ent = "redbridge_probe\\crate_copy.mesh", "redbridge_probe\\crate_copy.ent"

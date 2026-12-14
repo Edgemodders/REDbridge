@@ -12,6 +12,14 @@ How to keep it:
 
 ## Unreleased
 
+### New
+
+- `sector.build` bakes four more kinds of scene object: `particle` (a `.particle` file), `effect` (an `.effect`), `decal` (a decal material, `.mi`, projected through the object's box) and `occluder` (one of the game's occluder meshes, the editor box by default, sized by the object's scale). Each kind's `props` and defaults are listed in the README's Scene kinds, taken from what the game's own 2.51 sectors hold. Checked by the probe; not yet tried in the game. Whether 2.51 draws a plain decal node is unverified, since the game keeps its own decals only cooked. The node writing is adapted from NCWE-CE (Night City World Editor, by the Open//77 team, GPL-3.0-only): https://github.com/Open2077/NCWE-CE at commit fc1c9a5.
+
+### Changed
+
+- A baked light now hides at 9 times its radius (15 to 400 m) and streams in 5 m beyond that, as most of the game's 2.51 lights do. Before, it took WolvenKit's default hide distance of 5 m and streamed in at 40 m. `autoHide` sets the distance. New light props: `autoHide`, `shadows` (false) and `clampAttenuation` (true, as most of the game's lights have).
+
 ## 0.24.0 (2026-12-14)
 
 ### Fixed
