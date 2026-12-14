@@ -280,7 +280,7 @@ Not shared with the game's Proton prefix: REDnode in the game keeps its keys wit
 | `window.*`: refuse on Linux with a clear message | **Done 2026-12-14**: all five answer "for Windows only ... Run the game in its own window", with or without `--windows` (which logs a warning off Windows); the smoke check tests it. REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | done |
 | Does the game load Kraken output? | **Yes, 2026-12-14**: a native-packed archive of natively imported textures showed in game ([above](#in-game-2026-12-14)). A natively saved sector is still untried | done for textures |
 
-About **2 weeks** left for REDbridge (estimated 2 to 4 weeks after the spike; the texture work took a day). No breaking change for Windows: the Linux version is an extra zip.
+**REDbridge's Linux items are done (2026-12-14).** Before `linux-native` merges into main, the owner tests a full Linux EDGEkit build (the Code - OSS app) with this branch's Linux zip: asked of EDGEkit in https://github.com/Edgemodders/EDGEkit/issues/11 (a `linux` branch, a build-only workflow making `.deb`, `.rpm` and `.tar.gz`, and the extensions' Linux changes). Earlier estimate, kept for the record: about **2 weeks** left for REDbridge (estimated 2 to 4 weeks after the spike; the texture work took a day). No breaking change for Windows: the Linux version is an extra zip.
 
 ### Native or Wine, for EDGEkit
 
