@@ -587,6 +587,61 @@ def main():
     assert [r["why"] for r in clash["refusedChanges"]] == [f"entry {ed_st['index']} is removed in this bake"], clash
     print(f"   removed parts of 2 entries, changed {len(eds['changed'])} (door's proxy moved with it), refused {len(rwhys)} + {len(cwhys)}")
 
+    # sector.build copies (step 4 of the NCWE review): a game entry copied into the scene's sector, whole or turned from cooked into plain.
+    def kinds_in(path):
+        got = {}
+        for i in b.call("sector.nodes", path=path)["items"]:
+            got.setdefault(i["kind"], i)
+        return got
+    in_a, in_b = kinds_in(ed_sec), kinds_in(de_sec)
+    copy_of = [
+        ("worldCookedStaticMeshNode", ed_sec, in_a, "worldMeshNode"),
+        ("worldInstancedMeshNode", ed_sec, in_a, "worldMeshNode"),
+        ("worldCookedStaticDecalNode", de_sec, in_b, "worldStaticDecalNode"),
+        ("worldStaticLightNode", de_sec, in_b, "worldStaticLightNode"),
+        ("worldStaticSoundEmitterNode", de_sec, in_b, "worldStaticSoundEmitterNode"),
+        ("worldEntityNode", de_sec, in_b, "worldEntityNode"),
+        ("worldInstancedDestructibleMeshNode", de_sec, in_b, "worldInstancedDestructibleMeshNode"),
+    ]
+    copy_objs = []
+    for n, (kind, path, got, _) in enumerate(copy_of):
+        src = got[kind]
+        frm = {"sector": path, "index": src["index"], "kind": kind, "hash": src["hash"]}
+        if "Instanced" in kind:
+            frm["instance"] = 0
+        copy_objs.append({"id": f"copy{n}", "kind": "copy", "from": frm, "transform": {"position": [3.0 * n, 0, 0], "rotation": [0, 0, 0, 1], "scale": src["transform"]["scale"]}})
+    copy_project = os.path.join(out, "copy-project")
+    shutil.rmtree(copy_project, ignore_errors=True)
+    os.makedirs(copy_project)
+    cp = step("sector.build (copies of 7 kinds of game entry)", lambda: b.call("sector.build", project=copy_project, scene={"format": 1, "name": "Probe Copies", "objects": copy_objs}))
+    assert cp["nodes"] == len(copy_objs) and any("instance data" in w for w in cp["warnings"]), cp
+    back = b.call("sector.nodes", path=cp["sectorPath"], root=os.path.join(copy_project, "source", "archive"))
+    for item, (kind, path, got, made) in zip(back["items"], copy_of):
+        src = got[kind]
+        assert item["kind"] == made and item["resource"] == src["resource"], (kind, item, src)
+        assert abs(item["streaming"]["primary"] - src["streaming"]["primary"]) < 0.01, (kind, item["streaming"], src["streaming"])
+    # A plain node is copied whole: the light's node is the game's, value for value.
+    b.call("cr2w.toJson", path=de_sec, outFile=os.path.join(out, "copy-src.json"))
+    b.call("cr2w.fileToJson", file=cp["sector"], outFile=os.path.join(out, "copy-out.json"))
+    src_root = json.load(open(os.path.join(out, "copy-src.json"), encoding="utf-8"))["Data"]["RootChunk"]
+    out_root = json.load(open(os.path.join(out, "copy-out.json"), encoding="utf-8"))["Data"]["RootChunk"]
+    light_src = src_root["nodes"][in_b["worldStaticLightNode"]["node"]]["Data"]
+    light_out = out_root["nodes"][3]["Data"]
+    assert json.dumps(light_src, sort_keys=True) == json.dumps(light_out, sort_keys=True), "the copied light differs from the game's"
+    bad_copies = [
+        {"id": "c", "kind": "copy", "from": {"sector": ed_sec, "index": in_a["worldCookedCollisionNode"]["index"], "kind": "cookedCollisionNode"}, "transform": {}},
+        {"id": "i", "kind": "copy", "from": {"sector": ed_sec, "index": in_a["worldInstancedMeshNode"]["index"], "kind": "instancedMeshNode"}, "transform": {}},
+        {"id": "k", "kind": "copy", "from": {"sector": ed_sec, "index": in_a["worldInstancedMeshNode"]["index"], "kind": "entityNode"}, "transform": {}},
+        {"id": "f", "kind": "copy", "transform": {}},
+    ]
+    try:
+        b.call("sector.build", project=copy_project, scene={"format": 1, "name": "Probe Copies", "objects": bad_copies})
+        raise AssertionError("bad copies were baked")
+    except Exception as e:
+        msg = str(e)
+        assert "collision is not copied" in msg and "give from.instance" in msg and "not a worldEntityNode" in msg and "a copy needs from" in msg, msg
+    print(f"   copied {len(copy_objs)} kinds, read back with their resources and streaming; the light's node equal to the game's; 4 bad copies refused")
+
     # loc.searchLines, loc.lines and loc.newLinesFile (issue #9, for EDGEquest): spoken lines with their voice-over and length.
     found = step("loc.searchLines 'choom' (builds the index)", lambda: (lambda r: (r["total"], r["items"][0]))(b.call("loc.searchLines", query="choom", language="en-us", limit=50)))
     assert found[0] > 0, found

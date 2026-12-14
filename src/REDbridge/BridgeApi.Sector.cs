@@ -39,8 +39,10 @@ public sealed partial class BridgeApi
     public sealed class SceneObject
     {
         public string Id { get; set; } = "";
-        /// <summary>mesh, entity, light, particle, effect, decal, occluder or collision.</summary>
+        /// <summary>mesh, entity, light, particle, effect, decal, occluder, collision, or copy (a copy of a game entry, named in <see cref="From"/>).</summary>
         public string Kind { get; set; } = "mesh";
+        /// <summary>For a copy: the game entry it copies.</summary>
+        public CopyFrom? From { get; set; }
         /// <summary>The game path of the mesh, entity template, particle system (.particle), effect (.effect) or decal material (.mi); none for a light; for an occluder, its mesh, by default the game's editor box.</summary>
         public string? Resource { get; set; }
         public string? Appearance { get; set; }
@@ -224,6 +226,8 @@ public sealed partial class BridgeApi
         }
         var refs = new HashSet<string>(StringComparer.Ordinal);
         var collisionShapes = new Dictionary<SceneObject, List<CollisionShapeSpec>>(ReferenceEqualityComparer.Instance);
+        var copies = new Dictionary<SceneObject, CopySource>(ReferenceEqualityComparer.Instance);
+        var seen = new Dictionary<string, RemovalSector>(StringComparer.OrdinalIgnoreCase);
         var gameLoaded = _host.GameDir is not null;
         if (!gameLoaded)
         {
@@ -239,9 +243,20 @@ public sealed partial class BridgeApi
             {
                 errors.Add($"{label}: needs an id");
             }
-            if (!NodeSetup.ContainsKey(o.Kind))
+            if (!NodeSetup.ContainsKey(o.Kind) && o.Kind != "copy")
             {
-                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder or collision");
+                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder, collision or copy");
+            }
+            if (o.Kind == "copy")
+            {
+                if (!gameLoaded && mods.IsEmpty)
+                {
+                    errors.Add($"{label}: a copy reads the game's sector, and no game is loaded");
+                }
+                else if (ResolveCopy(o, mods, seen, errors, warnings, label) is { } copy)
+                {
+                    copies[o] = copy;
+                }
             }
             if (o.Kind == "occluder" && o.Props?.TryGetValue("type", out var occluderType) == true)
             {
@@ -262,9 +277,10 @@ public sealed partial class BridgeApi
             }
             if (o.Props?.TryGetValue("collision", out var fit) == true)
             {
-                if (o.Kind is not ("mesh" or "entity") || fit.ValueKind != JsonValueKind.String || fit.GetString() != "box")
+                var fits = o.Kind is "mesh" or "entity" || (copies.TryGetValue(o, out var fc) && fc.Bounds is "mesh" or "entity");
+                if (!fits || fit.ValueKind != JsonValueKind.String || fit.GetString() != "box")
                 {
-                    errors.Add($"{label}: props.collision takes \"box\", on a mesh or an entity");
+                    errors.Add($"{label}: props.collision takes \"box\", on a mesh or an entity, or a copy of one");
                 }
                 else
                 {
@@ -272,7 +288,7 @@ public sealed partial class BridgeApi
                     CheckPhysicsNames(label, Prop(o.Props, "collisionPreset", DefaultCollisionPreset), [new("box", [1, 1, 1], [0, 0, 0], [0, 0, 0, 1], material)], warnings);
                 }
             }
-            if (NodeSetup.ContainsKey(o.Kind) && !NeedsNoResource(o.Kind) && string.IsNullOrEmpty(o.Resource))
+            if (NodeSetup.ContainsKey(o.Kind) && !NeedsNoResource(o.Kind) && string.IsNullOrEmpty(o.Resource) && o.Kind != "copy")
             {
                 errors.Add($"{label}: a {o.Kind} needs a resource path");
             }
@@ -316,7 +332,6 @@ public sealed partial class BridgeApi
 
         // Node removals and changes in the game's own sectors (issue #18, and step 3 of the NCWE
         // review), checked before anything is written.
-        var seen = new Dictionary<string, RemovalSector>(StringComparer.OrdinalIgnoreCase);
         var edits = new Dictionary<string, SectorEdits>(StringComparer.OrdinalIgnoreCase);
         var (removed, refused) = CheckRemovals(asked, mods, seen, edits, warnings);
         var (changedNodes, refusedChanges) = CheckChanges(askedChanges, mods, seen, edits, warnings);
@@ -349,17 +364,21 @@ public sealed partial class BridgeApi
             {
                 var o = queue[i];
                 var shapes = o.Kind == "collision" ? collisionShapes[o] : null;
+                var copied = copies.GetValueOrDefault(o);
+                var pointLike = copied is null ? IsPointKind(o.Kind) : copied.Bounds == "point";
+                var boundsFrom = copied is null ? o.Resource : copied.Resource;
                 // A decal projects through, and an editor occluder fills, a 1 m box around its position, scaled by the node.
                 var centred = new Bounds([-0.5f, -0.5f, -0.5f], [0.5f, 0.5f, 0.5f]);
                 var local = o.Bounds
                     ?? (shapes is not null ? ShapesBounds(shapes) : null)
-                    ?? (o.Kind == "decal" || (o.Kind == "occluder" && string.IsNullOrEmpty(o.Resource)) ? centred : null)
-                    ?? ((gameLoaded || !mods.IsEmpty) && !IsPointKind(o.Kind) ? TryReadBounds(o.Resource!, mods, warnings) : null)
+                    ?? (o.Kind == "decal" || copied?.Bounds == "decal" || (o.Kind == "occluder" && string.IsNullOrEmpty(o.Resource)) ? centred : null)
+                    ?? ((gameLoaded || !mods.IsEmpty) && !pointLike && !string.IsNullOrEmpty(boundsFrom) ? TryReadBounds(boundsFrom, mods, warnings) : null)
                     ?? new Bounds([-0.5f, -0.5f, 0f], [0.5f, 0.5f, 1f]);
-                var world = IsPointKind(o.Kind) ? PointBounds(o.Transform.Position) : WorldBounds(local, o.Transform);
+                var world = pointLike ? PointBounds(o.Transform.Position) : WorldBounds(local, o.Transform);
                 var size = Math.Max(Math.Max(world.Max[0] - world.Min[0], world.Max[1] - world.Min[1]), world.Max[2] - world.Min[2]);
-                var primary = o.Streaming?.Primary ?? DefaultStreaming(o) ?? Math.Clamp(size * 11f, 40f, 400f);
-                var secondary = o.Streaming?.Secondary ?? primary * 0.8f;
+                // A copy streams in at its original's distance unless the scene gives one.
+                var primary = o.Streaming?.Primary ?? copied?.Streaming ?? DefaultStreaming(o) ?? Math.Clamp(size * 11f, 40f, 400f);
+                var secondary = o.Streaming?.Secondary ?? copied?.Secondary ?? primary * 0.8f;
                 largestRange = Math.Max(largestRange, Math.Max(primary, secondary));
 
                 if (o.Props?.TryGetValue("collision", out var fitted) == true && fitted.ValueKind == JsonValueKind.String && fitted.GetString() == "box")
@@ -375,11 +394,11 @@ public sealed partial class BridgeApi
                     collisionShapes[box] = [FittedBox(local, Prop(o.Props, "collisionMaterial", DefaultCollisionMaterial))];
                     queue.Insert(i + 1, box);
                 }
-                sector.Nodes.Add(new CHandle<worldNode>(shapes is not null ? CollisionNode(o, shapes, Prop(o.Props ?? [], "preset", DefaultCollisionPreset)) : NodeFor(o)));
-                var setup = NodeSetup[o.Kind];
+                sector.Nodes.Add(new CHandle<worldNode>(shapes is not null ? CollisionNode(o, shapes, Prop(o.Props ?? [], "preset", DefaultCollisionPreset)) : copied?.Node ?? NodeFor(o)));
+                var setup = copied is not null ? (copied.Flags, copied.Priority) : NodeSetup[o.Kind];
                 var position = new Vector3 { X = o.Transform.Position[0], Y = o.Transform.Position[1], Z = o.Transform.Position[2] };
                 // Base-game mesh nodes stream from the middle of their bounds; entities and lights from their position.
-                var refPoint = o.Kind == "mesh"
+                var refPoint = o.Kind == "mesh" || copied?.Bounds == "mesh"
                     ? new Vector3 { X = (world.Min[0] + world.Max[0]) / 2, Y = (world.Min[1] + world.Max[1]) / 2, Z = (world.Min[2] + world.Max[2]) / 2 }
                     : position;
                 nodeData.Add(new worldCompiledNodeInstanceSetupInfo

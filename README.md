@@ -53,7 +53,7 @@ Every method, by group. Each name is `<group>.<method>`, for example `archive.li
 | `cr2w` | toJson, fromJson, fileToJson; document sessions: open, getNode, getNodes, search, patch, save, close, documents, describeType, createInstance | WolvenKit.RED4, WolvenKit.Common |
 | `texture` | toPng (a game texture), fileToPng (an `.xbm` on disk), imageToPng (a plain TGA, DDS, TIFF, BMP, JPG or PNG to PNG, for viewing). Meshes to glTF and sounds to WAV go through `project.export` | WolvenKit.Common |
 | `mesh` | info, infoMany: a mesh's or an entity template's bounds and appearance names, for an asset index; from the game, a mod's `.archive` (`archive`) or a folder of loose files (`root`, such as a project's `source\archive`) | WolvenKit.RED4 |
-| `sector` | build: an EDGEbuilder scene into a streaming sector, a streaming block and an ArchiveXL file in a REDcode project; its resources may be in a mod's `.archive` or a folder of loose files too (`archive`, `root`); `removals` removes node-data entries of the game's own sectors through ArchiveXL's node deletions in the same file, each checked against its sector first, an entity with its proxy meshes; on `main`, not yet in a release: a removal of some copies or collision actors only, and `changes` to the game's own nodes in place (see Editing the game's own world).  find: the game's streaming sectors with their boxes, filtered by a box, kinds and levels; nodes: one sector's placed things with world transforms, resources, references and streaming ranges, instanced meshes unpacked into one placement per copy | WolvenKit.RED4 |
+| `sector` | build: an EDGEbuilder scene into a streaming sector, a streaming block and an ArchiveXL file in a REDcode project; its resources may be in a mod's `.archive` or a folder of loose files too (`archive`, `root`); `removals` removes node-data entries of the game's own sectors through ArchiveXL's node deletions in the same file, each checked against its sector first, an entity with its proxy meshes; on `main`, not yet in a release: a removal of some copies or collision actors only, `changes` to the game's own nodes in place (see Editing the game's own world), and `copy` objects, copies of the game's own things in a new sector (see Copies of the game's own things).  find: the game's streaming sectors with their boxes, filtered by a box, kinds and levels; nodes: one sector's placed things with world transforms, resources, references and streaming ranges, instanced meshes unpacked into one placement per copy | WolvenKit.RED4 |
 | `project` | pack (a folder into `<modName>.archive` through WolvenKit's packer, with warnings for paths with capital letters or spaces); export (a file under `source/archive` to the same path under `source/raw`: glTF, an image, WAV and so on) and import (back again, an existing texture keeping all its settings; a GLB over a `template` mesh for a new asset, 0.9.0; an image with a `texture` setup, a preset `color`, `normal` or `grayscale` or the setup's fields, reporting the setup written), each listing the files written | WolvenKit.Modkit |
 | `tweakdb` | types, records (by type, subtypes included, or path prefix, with chosen flats and LocKey text), record, flat, search, names (ids to paths, no load needed). Read offline from the game's `tweakdb_ep1.bin`, loaded on the first call in about 12 s | WolvenKit.RED4 |
 | `sound` | events: the sound event names WolvenKit knows, with their Wwise hashes, which name the event groups in `sfx_container.opusinfo`; importWavs: override game sound effects in a project from `<hash>.wav` files, writing the changed `.opuspak` files and a new index into its `source/archive` (0.9.0) | WolvenKit.Modkit's `soundEvents.json`, `OpusInfo` and opus-tools |
@@ -129,6 +129,7 @@ A texture group name works the same way (`"TEXG_Generic_Data"`). An object, `{ "
 | `decal` | a decal material, `.mi` | `alpha` (1), `color` [r, g, b] 0 to 1 (white), `autoHide` (25), `flipX`, `flipY`, `stretch` (false), `roughnessScale` (1), `normalThreshold` (1) | `autoHide` + 5 m |
 | `occluder` | a mesh; the game's editor box by default | `type` (`Default`, `None`, `Detail`, `MinorInterior`, `MajorInterior`, `Exterior`), `autoHideScale` (0 to 255, 255) | 11 × its size, 40 to 400 m |
 | `collision` | none | `shapes` (one 1 m box), `preset` (`World Static`), `material` (`concrete.physmat`) | 11 × its size, 40 to 400 m |
+| `copy` | none: `from` names a game entry | `collision: "box"` on a copy of a mesh or entity | its original's distance |
 
 A decal projects through its node's box, and the editor box occluder fills it, so the object's `scale` is its size in metres.
 
@@ -143,6 +144,26 @@ A `collision` object is the game's own collision node: invisible shapes that sto
 ```
 
 Each shape may also take a `rotation` (a quaternion, x y z w). `preset` is one of the game's collision presets (`engine\physics\collision_presets.json`: `World Static`, `Block Player and Vehicles`, `Player Blocker` and the rest) and `material` one of its physics materials (`base\physics\physicsmaterials.physmatlib`, the footstep and bullet surface: `concrete.physmat`, `metal.physmat`, `wood.physmat` and the rest); a name the game's lists do not have is written as given, with a warning. The game keeps its own collision only cooked (`worldCookedCollisionNode`); 2.51's own shapes hold the same records, so the values here follow them, but whether 2.51 loads a plain collision node from a mod's sector is unverified. Checked by the probe (each kind written and read back); not yet tried in the game. The game keeps its own decals only in cooked form (`worldCookedStaticDecalNode`), so whether 2.51 draws a plain decal node is unverified.
+
+### Copies of the game's own things
+
+A `copy` object places a copy of something already in the game's world, at the object's own transform. `from` names the game entry as `sector.nodes` gives it, and for an instanced mesh or instanced destructible mesh, which of its copies (`instance`, the look; the place is the object's):
+
+```jsonc
+{ "id": "lamp2", "kind": "copy",
+  "from": { "sector": "base\\worlds\\...\\exterior_-3_-14_2_0.streamingsector", "index": 15, "kind": "staticLightNode", "hash": "..." },
+  "transform": { "position": [x, y, z], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] } }
+```
+
+| The game entry places | The copy |
+|---|---|
+| an entity, a light, a sound emitter, a particle, an effect, a plain decal, an occluder, a plain mesh, a destruction node | the node itself, copied whole with every value the game gave it (an entity keeps its appearance and instance data, a light its colour and shape, a sound emitter its events) |
+| a cooked mesh's part (`worldCookedStaticMeshNode`) or one copy of an instanced mesh | a plain mesh node with the part's mesh, appearance, hide distance and shadow settings |
+| a cooked decal's part (`worldCookedStaticDecalNode`) | a plain decal node with the part's material, alpha, colour, flips and hide distances; give the object the original's `scale`, which is the decal's size |
+| one copy of an instanced destructible mesh | the destructible node with that one copy |
+| collision, proxy meshes, terrain, navigation and the rest | refused, with why: give a mesh copy `props.collision: "box"`, or add a `collision` object |
+
+A copy streams in at its original's distance unless the object gives `streaming`, takes a new node id of its own, and is never culled always (some cooked entries carry that flag). An entity copied with instance data (a device's or door's own settings) is written with a warning: whether a copied device works in the game is unverified. Checked by the probe on game 2.51 (seven kinds read back; a copied light's node equal to the game's, value for value); not yet tried in the game.
 
 ## Editing the game's own world
 
