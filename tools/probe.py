@@ -15,6 +15,24 @@ import time
 import zlib
 
 
+def write_wav(path, seconds=0.5, rate=44100):
+    """A mono 16-bit WAV of a 440 Hz tone, for the sound import check."""
+    n = int(seconds * rate)
+    pcm = b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * 440 * i / rate))) for i in range(n))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
+
+
+def opusinfo(path):
+    """The sound hashes of an sfx_container.opusinfo and each one's decoded (WAV) length, as WolvenKit's OpusInfo reads them."""
+    d = open(path, "rb").read()
+    n = struct.unpack_from("<I", d, 0xC)[0]
+    hashes = struct.unpack_from(f"<{n}I", d, 0x14)
+    wav_at = 0x14 + n * (4 + 2 + 4 + 2 + 4)
+    return list(hashes), list(struct.unpack_from(f"<{n}I", d, wav_at))
+
+
 def write_png(path, size=256):
     """A plain RGBA PNG with a gradient, for the import checks."""
     rows = b"".join(b"\x00" + bytes(v for x in range(size) for v in (x % 256, y % 256, 128, 255)) for y in range(size))
@@ -674,6 +692,28 @@ def main():
     worst = max(angle(near(mine, t), near(hers, t)) for t in (0.5, 3, 6, 9, 12, 15))
     print(f"   the player's syncTrajectory1 against Sandra's syncTrajectory2: within {worst:.2f} deg of each other's inverse")
     assert worst < 1, worst
+
+    # sound.importWavs (#6): a tone over the first sound in the game's index, through opus-tools (WolvenKit's
+    # .exe files on Windows, tools/linux/build-opus-tools.sh's on Linux).
+    snd = os.path.join(out, "sound-project")
+    shutil.rmtree(snd, ignore_errors=True)
+    game_info = os.path.join(out, "sfx_container.opusinfo")
+    b.call("archive.extract", path="base\\sound\\soundbanks\\sfx_container.opusinfo", outFile=game_info)
+    hashes, game_lengths = opusinfo(game_info)
+    sound = hashes[0]
+    wav = os.path.join(snd, "wav", f"{sound}.wav")
+    write_wav(wav)
+    r = step(f"sound.importWavs (sound {sound})", lambda: b.call("sound.importWavs", wavFiles=[wav], archiveDir=os.path.join(snd, "archive")))
+    assert r["ok"] and r["imported"] == [sound] and not r["skipped"], r
+    banks = os.path.join(snd, "archive", "base", "sound", "soundbanks")
+    assert os.path.isfile(os.path.join(banks, "sfx_container.opusinfo")) and any(f.endswith(".opuspak") for f in os.listdir(banks)), os.listdir(snd)
+    new_hashes, new_lengths = opusinfo(os.path.join(banks, "sfx_container.opusinfo"))
+    i = new_hashes.index(sound)
+    # opusdec decodes back to the WAV's own 44.1 kHz: half a second of mono 16-bit is 44,100 bytes, and
+    # its WAV header. 44,196 on Windows (WolvenKit's opus-tools 0.2, libopus 1.3-rc2) and Linux (0.2, 1.3).
+    print(f"   index: {len(new_hashes)} sounds; sound {sound}'s decoded length {new_lengths[i]} bytes (the game's {game_lengths[i]}); written {r['written']}")
+    assert 44_100 < new_lengths[i] < 44_400, new_lengths[i]
+    assert new_hashes == hashes and new_lengths[i] != game_lengths[i], (new_lengths[i], game_lengths[i])
 
     # K4a: the key methods answer only a REDbridge started with --keys (tools/keys-check.mjs checks them).
     try:

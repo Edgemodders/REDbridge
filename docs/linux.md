@@ -214,6 +214,23 @@ Left for textures: JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF wr
 
 So the native texture path (decode, import with DirectXTex on the CPU, pack with Kraken) gives files the game uses. Not checked in game: a natively resaved CR2W file other than a texture (such as a `sector.build` sector).
 
+### Sound import (2026-12-14)
+
+`sound.importWavs` runs `opusenc` and `opusdec`. WolvenKit ships only Windows `.exe` files (opus-tools 0.2 on libopus 1.3-rc2), so the Linux zip carries its own: `tools/linux/build-opus-tools.sh` builds opus-tools 0.2 on libopus 1.3, libopusenc 0.2.1, opusfile 0.12 and libogg 1.3.5 (Xiph release tarballs, checked by SHA-256) into `opus-tools/`, the libraries linked in, needing only the system's C library. opusinfo (GPL-2.0) is not built. The bridge takes `opus-tools/opusenc` beside it, else, off Windows, `opusenc` on `PATH` (a distribution's opus-tools package). Arguments now go as a list rather than one quoted string.
+
+The audit missed one path here: the sound banks' folder was `Path.Combine(archiveDir, @"base\sound\soundbanks")`, one folder named with backslashes on Linux. Now `Paths.Under`.
+
+The probe got a sound import step (both platforms): the first sound in the game's `sfx_container.opusinfo` replaced by a half-second 440 Hz tone, the index read back.
+
+| | Linux (native) | Windows build under Wine |
+|---|---|---|
+| `sound.importWavs` of sound 331177022 | Pass, 0.11 s | Pass, 1.08 s |
+| Decoded length in the index | 44,196 bytes | 44,196 bytes |
+| `sfx_container.opusinfo` | Same except the moved sound's stream length and the offsets after it in its pack | |
+| The Opus stream | 21 bytes longer: the vendor tag says `libopus 1.3, libopusenc 0.2.1` against `libopus 1.3-rc2, libopusenc 0.2` | |
+
+Unverified in game: that the game plays a sound imported on Linux (the same hand test as on Windows, EDGEwave's).
+
 ### What a native Linux version takes
 
 | Piece | Work | Estimate (rough) |
@@ -223,7 +240,7 @@ So the native texture path (decode, import with DirectXTex on the CPU, pack with
 | Textures: CI building `libdxtshim.so` | **Done 2026-12-14**: the release workflow's `linux` job (below) | done |
 | Textures: the small gaps left (JPEG EXIF sRGB, 16-bit PNG, TIFF writing) | | 1 to 2 days |
 | Paths: the depot/disk helper, the audit, `\` from clients | **Done 2026-12-14** (`Paths.cs`, [Paths](#paths)) | done |
-| Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | | 1 day |
+| Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | **Done 2026-12-14** ([Sound import](#sound-import-2026-12-14)) | done |
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
 | Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root; clients choose by platform | **Built 2026-12-14** on `linux-native`: the release workflow's `linux` job (Ubuntu 22.04) builds DirectXTex at pinned commits (`tools/linux/build-directxtex.sh`), publishes self-contained (.NET inside, 69 MB zipped), runs `tools/linux/build.sh`, checks the files and the shim's glibc (2.35 at most), runs `tools/linux/smoke.py` (no game) and zips. Each release attaches it once the branch is merged. First run 49347022387 (2026-12-14) passed; its zip, unpacked on the Linux laptop (Pop!_OS 22.04), passed the smoke check and the whole probe against game 2.51 (63.7 s, only the known Kraken size check soft-failing). No change for Windows clients; no client fetches it yet | done |
 | `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
@@ -278,7 +295,7 @@ Effort figures are rough estimates.
 
 - Add a `linux-x64` zip to the release workflow. Keep the `*-win-x64.zip` name and `REDbridge.exe` as they are, since every client looks for them.
 - ~~Fix the backslash file names~~: done in the bridge (`LinuxFixups`, 2026-12-12; the path audit, 2026-12-14).
-- Use Linux `opus-tools` for `sound.importWavs`. `BridgeApi.SoundImport.cs` names the `.exe` files. Find them on the system or ship them.
+- ~~Use Linux `opus-tools` for `sound.importWavs`~~: done 2026-12-14, shipped in the zip, the system's as a fallback ([Sound import](#sound-import-2026-12-14)).
 - Make texture calls fail with a clear message rather than a type initializer error.
 - Verify the origin and license of `libkraken.so` before shipping it (open in [dev setup](dev-setup.html)).
 - Test a Linux-packed archive in the game.

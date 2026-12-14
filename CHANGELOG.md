@@ -18,7 +18,7 @@ How to keep it:
 
 ### Other
 
-- Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and paths that hold on Linux (`Paths.cs`: a disk path given with `\` works, and a loose file named in another case than its game path is found). Nothing changes on Windows. Results in docs/linux.md.
+- Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and paths that hold on Linux (`Paths.cs`: a disk path given with `\` works, and a loose file named in another case than its game path is found). `sound.importWavs` runs opus-tools built for Linux (in the Linux zip), or the system's. Nothing changes on Windows. Results in docs/linux.md.
 
 ## 0.23.0 (2026-12-04)
 

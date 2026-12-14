@@ -197,16 +197,20 @@ jobs:
       - name: The texture shim and implementation in, the Windows-only files out
         run: tools/linux/build.sh "${RUNNER_TEMP}/dx" out
 
+      - name: opus-tools for sound import, at the versions in the script
+        run: tools/linux/build-opus-tools.sh "${RUNNER_TEMP}/opus" out
+
       - name: The output has what the bridge needs at run time, and nothing Windows-only
         run: |
-          for f in REDbridge libhostfxr.so libcoreclr.so libdxtshim.so libgomp.so.1 lib/DirectXTexNetImpl.dll DirectXTexNet.dll libkraken.so libwwtools.so StbImageSharp.dll Resources/soundEvents.json; do
+          for f in REDbridge libhostfxr.so libcoreclr.so libdxtshim.so libgomp.so.1 lib/DirectXTexNetImpl.dll DirectXTexNet.dll libkraken.so libwwtools.so StbImageSharp.dll Resources/soundEvents.json opus-tools/opusenc opus-tools/opusdec; do
             test -f "out/$f" || { echo "::error::$f is missing from the Linux output"; exit 1; }
           done
           for f in lib/Ijwhost.dll lib/texconv.dll kraken.dll wwtools.dll; do
             test ! -e "out/$f" || { echo "::error::$f is Windows-only and should not be in the Linux output"; exit 1; }
           done
           test -x out/REDbridge || { echo "::error::REDbridge is not executable"; exit 1; }
-          for f in out/libdxtshim.so out/libgomp.so.1; do
+          out/opus-tools/opusenc --version | head -1 && out/opus-tools/opusdec --version | head -1
+          for f in out/libdxtshim.so out/libgomp.so.1 out/opus-tools/opusenc out/opus-tools/opusdec; do
             newest=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
             echo "$f: glibc ${newest}"
             [ "$(printf '%s\n2.35\n' "${newest}" | sort -V | tail -1)" = "2.35" ] || { echo "::error::$f needs glibc ${newest}, newer than 2.35"; exit 1; }

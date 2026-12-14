@@ -24,6 +24,9 @@ public sealed partial class BridgeApi
 
     private const string SoundBanks = @"base\sound\soundbanks";
 
+    /// <summary>The sound banks' folder relative to archiveDir, in this system's separators.</summary>
+    private static readonly string SoundBanksDir = SoundBanks.Replace('\\', Path.DirectorySeparatorChar);
+
     /// <summary>
     /// Replaces the sounds named by <paramref name="wavFiles"/> (each <c>&lt;sound hash&gt;.wav</c>, the decimal
     /// hash in sfx_container.opusinfo) in the project whose source/archive is <paramref name="archiveDir"/>.
@@ -34,12 +37,8 @@ public sealed partial class BridgeApi
     {
         archiveDir = Paths.Disk(archiveDir);
         RequireGame();
-        var tools = Path.Combine(AppContext.BaseDirectory, "opus-tools");
-        if (!File.Exists(Path.Combine(tools, "opusenc.exe")) || !File.Exists(Path.Combine(tools, "opusdec.exe")))
-        {
-            throw new FileNotFoundException($"opus-tools are not beside the bridge: {tools}");
-        }
-        var outDir = Path.Combine(Path.GetFullPath(archiveDir), SoundBanks);
+        var (opusenc, opusdec) = OpusTools();
+        var outDir = Paths.Under(Path.GetFullPath(archiveDir), SoundBanks);
         var info = new OpusInfo(OpenSoundBank(outDir, "sfx_container.opusinfo"));
         var indexOf = new Dictionary<uint, int>();
         for (var i = 0; i < info.OpusCount; i++)
@@ -74,9 +73,9 @@ public sealed partial class BridgeApi
                 var opus = Path.ChangeExtension(copy, ".opus");
                 File.Copy(wav, copy, true);
                 // Encode, decode to the PCM the game will decode (its length goes into the index), encode again.
-                var failure = OpusTool(tools, "opusenc.exe", $"\"{copy}\" \"{opus}\" --serial 42 --quiet --padding 0 --vbr --comp 10 --framesize 20")
-                    ?? OpusTool(tools, "opusdec.exe", $"--quiet \"{opus}\" \"{copy}\"")
-                    ?? OpusTool(tools, "opusenc.exe", $"\"{copy}\" \"{opus}\" --serial 42 --quiet --padding 0 --vbr --comp 10 --framesize 20");
+                var failure = OpusTool(opusenc, [copy, opus, "--serial", "42", "--quiet", "--padding", "0", "--vbr", "--comp", "10", "--framesize", "20"])
+                    ?? OpusTool(opusdec, ["--quiet", opus, copy])
+                    ?? OpusTool(opusenc, [copy, opus, "--serial", "42", "--quiet", "--padding", "0", "--vbr", "--comp", "10", "--framesize", "20"]);
                 if (failure is not null || !File.Exists(opus))
                 {
                     skipped.Add(new SkippedWav(wav, failure ?? "opusenc wrote no file"));
@@ -115,10 +114,10 @@ public sealed partial class BridgeApi
                 {
                     stream.CopyTo(fs);
                 }
-                written.Add(Path.Combine(SoundBanks, name));
+                written.Add(Path.Combine(SoundBanksDir, name));
             }
             info.WriteOpusInfo(new DirectoryInfo(outDir));
-            written.Add(Path.Combine(SoundBanks, "sfx_container.opusinfo"));
+            written.Add(Path.Combine(SoundBanksDir, "sfx_container.opusinfo"));
             _host.Log.Info($"sound.importWavs: {imported.Count} sound(s) into {written.Count - 1} pack(s) under {archiveDir}");
         }
         return new SoundImportResult(imported.Count > 0, imported, written, skipped);
@@ -136,31 +135,64 @@ public sealed partial class BridgeApi
         }
         else
         {
-            Find(Path.Combine(SoundBanks, name)).Extract(ms);
+            Find(SoundBanks + "\\" + name).Extract(ms);
         }
         ms.Position = 0;
         return ms;
     }
 
-    /// <summary>Runs one of opus-tools; null when it succeeded, else what went wrong.</summary>
-    private static string? OpusTool(string tools, string exe, string arguments)
+    /// <summary>
+    /// opusenc and opusdec: in opus-tools beside the bridge (WolvenKit's .exe files on Windows; on
+    /// Linux the ones tools/linux/build-opus-tools.sh puts in the zip), else, off Windows, the
+    /// system's (a distribution's opus-tools package), for a build without them.
+    /// </summary>
+    private static (string Opusenc, string Opusdec) OpusTools()
     {
-        var start = new ProcessStartInfo(Path.Combine(tools, exe), arguments)
+        var tools = Path.Combine(AppContext.BaseDirectory, "opus-tools");
+        var ext = OperatingSystem.IsWindows() ? ".exe" : "";
+        string? Find(string name)
         {
-            WorkingDirectory = tools,
+            var beside = Path.Combine(tools, name + ext);
+            if (File.Exists(beside))
+            {
+                return beside;
+            }
+            return OperatingSystem.IsWindows() ? null : (Environment.GetEnvironmentVariable("PATH") ?? "")
+                .Split(':', StringSplitOptions.RemoveEmptyEntries)
+                .Select(dir => Path.Combine(dir, name))
+                .FirstOrDefault(File.Exists);
+        }
+        var enc = Find("opusenc");
+        var dec = Find("opusdec");
+        if (enc is null || dec is null)
+        {
+            throw new FileNotFoundException(OperatingSystem.IsWindows()
+                ? $"opus-tools are not beside the bridge: {tools}"
+                : $"opusenc and opusdec are neither in {tools} nor on PATH (install your distribution's opus-tools package)");
+        }
+        return (enc, dec);
+    }
+
+    /// <summary>Runs one of opus-tools; null when it succeeded, else what went wrong.</summary>
+    private static string? OpusTool(string exe, IEnumerable<string> arguments)
+    {
+        var start = new ProcessStartInfo(exe, arguments)
+        {
+            WorkingDirectory = Path.GetDirectoryName(exe)!,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        using var p = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {exe}");
+        var name = Path.GetFileName(exe);
+        using var p = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {name}");
         var stderr = p.StandardError.ReadToEndAsync();
         p.StandardOutput.ReadToEnd();
         if (!p.WaitForExit(120_000))
         {
             p.Kill(true);
-            return $"{exe} did not finish within two minutes";
+            return $"{name} did not finish within two minutes";
         }
-        return p.ExitCode == 0 ? null : $"{exe} failed ({p.ExitCode}): {stderr.Result.Trim()}";
+        return p.ExitCode == 0 ? null : $"{name} failed ({p.ExitCode}): {stderr.Result.Trim()}";
     }
 }

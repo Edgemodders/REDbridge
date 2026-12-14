@@ -1,4 +1,4 @@
-# Native Linux: textures (2026-12-12)
+# Native Linux: textures and sound tools (2026-12-12)
 
 Built by the release workflow's `linux` job into `REDbridge-<version>-linux-x64.zip` (since 2026-12-14, on the `linux-native` branch until it is merged). Results and the plan: [docs/linux.md](../../docs/linux.md), "The native build, second look".
 
@@ -12,6 +12,7 @@ WolvenKit's `DirectXTexNet.dll` (a managed front) loads `lib/DirectXTexNetImpl.d
 | `dxtex/make-stubs.py` | Writes `Stubs.g.cs` from `StubGen.cs`'s output, leaving out every member marked `// impl:` in the folder's `.cs` files |
 | `build-directxtex.sh` | Builds DirectXTex, DirectXMath and DirectX-Headers for Linux at pinned commits, with .NET's `sal.h` checked by its hash |
 | `build.sh` | Builds the shim and the implementation into a `linux-x64` publish and takes out the Windows-only files (after `build-directxtex.sh`) |
+| `build-opus-tools.sh` | Builds opus-tools' `opusenc` and `opusdec` (0.2, on libopus 1.3, from Xiph's release tarballs checked by hash) into the publish's `opus-tools/`, for `sound.importWavs` |
 | `smoke.py` | A check of a Linux build that needs no game: a PNG imported as a texture, decoded back and compared, packed and read back. CI runs it |
 | `dxtex/Stubs.g.cs` | Every other abstract member, refusing; made by `StubGen.cs` |
 | `dxtex/StubGen.cs` | Prints the overrides from the real `DirectXTexNet.dll` (run it as a console program with the dll's path) |
@@ -25,6 +26,7 @@ What the workflow's `linux` job runs (needs git, curl, cmake, ninja, g++ and the
 tools/linux/build-directxtex.sh /tmp/dx
 dotnet publish src/REDbridge/REDbridge.csproj -c Release -r linux-x64 --self-contained true -o out
 tools/linux/build.sh /tmp/dx out
+tools/linux/build-opus-tools.sh /tmp/opus out
 python3 -I tools/linux/smoke.py out /tmp/smoke
 ```
 
