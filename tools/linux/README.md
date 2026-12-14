@@ -16,6 +16,7 @@ WolvenKit's `DirectXTexNet.dll` (a managed front) loads `lib/DirectXTexNetImpl.d
 | `smoke.py` | A check of a Linux build that needs no game: a PNG imported as a texture, decoded back and compared, packed and read back. CI runs it |
 | `dxtex/Stubs.g.cs` | Every other abstract member, refusing; made by `StubGen.cs` |
 | `dxtex/StubGen.cs` | Prints the overrides from the real `DirectXTexNet.dll` (run it as a console program with the dll's path) |
+| `keys-check.py` | Checks `keys.*` on the Secret Service (19 checks), in the login keyring with throwaway `redbridge-check-*` services it removes after. Needs a desktop session, so not in CI |
 | `pngcmp.py` | Compares two PNGs pixel for pixel (standard library only) |
 
 ## Build (Linux)

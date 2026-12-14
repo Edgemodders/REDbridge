@@ -14,11 +14,11 @@ How to keep it:
 
 ### New
 
-- A native Linux build, `REDbridge-<version>-linux-x64.zip` (.NET inside, `REDbridge` at its root), attached to each release beside the Windows zips. Textures, packing and the rest of the probe work natively; sound import, keys and `window.*` do not yet (docs/linux.md).
+- A native Linux build, `REDbridge-<version>-linux-x64.zip` (.NET inside, `REDbridge` at its root), attached to each release beside the Windows zips. Textures, packing, sound import and the rest of the probe work natively; `window.*` does not (docs/linux.md).
 
 ### Other
 
-- Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and paths that hold on Linux (`Paths.cs`: a disk path given with `\` works, and a loose file named in another case than its game path is found). `sound.importWavs` runs opus-tools built for Linux (in the Linux zip), or the system's. Nothing changes on Windows. Results in docs/linux.md.
+- Work towards a native Linux build (branch `linux-native`, not released): textures through a Linux `DirectXTexNetImpl.dll` (`tools/linux`), and paths that hold on Linux (`Paths.cs`: a disk path given with `\` works, and a loose file named in another case than its game path is found). `sound.importWavs` runs opus-tools built for Linux (in the Linux zip), or the system's. On Linux the `keys` methods keep keys in the desktop's Secret Service (GNOME Keyring or KWallet, through libsecret) rather than DPAPI files: `SecretService.cs`. Nothing changes on Windows. Results in docs/linux.md.
 
 ## 0.23.0 (2026-12-04)
 

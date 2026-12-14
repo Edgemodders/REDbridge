@@ -139,7 +139,7 @@ The owner asked again (2026-12-12): can REDbridge run natively on Linux, as a se
 | `project.export` of an `.xbm` | **Answers success and writes nothing** | Pass |
 | `project.export` of a mesh with materials | 23 files, **0 images**, 21 files named with `\` | 104 files, 79 images |
 | `sound.importWavs` | Cannot run: WolvenKit ships `opusenc.exe` and `opusdec.exe` only | Not run |
-| `keys.*` (with `--keys`) | Refused clearly: "Shared keys are kept with Windows DPAPI: set the environment variable instead" | Pass (earlier) |
+| `keys.*` (with `--keys`) | Refused clearly: "Shared keys are kept with Windows DPAPI: set the environment variable instead". **Since 2026-12-14 the Secret Service** ([Keys](#keys-2026-12-14)) | Pass (earlier) |
 | `window.*` | Windows-only (UI Automation, Win32 windows) | n/a |
 
 The V's door checks failed in both builds: the game update moved entry 288 (now a `worldCookedStaticMeshNode`). The probe needs the door's new entry; not a Linux matter.
@@ -231,6 +231,18 @@ The probe got a sound import step (both platforms): the first sound in the game'
 
 Unverified in game: that the game plays a sound imported on Linux (the same hand test as on Windows, EDGEwave's).
 
+### Keys (2026-12-14)
+
+DPAPI is Windows only, so on Linux `keys.*` keep each key in the desktop's **Secret Service**: GNOME Keyring (Pop!_OS, Ubuntu, Fedora) or KWallet 5.97 and later, the store browsers and VS Code use on Linux. Encrypted at rest with the login password and unlocked at login, as DPAPI is. `SecretService.cs` calls libsecret (`libsecret-1.so.0`, on every GNOME and KDE desktop) through its non-variadic calls, since .NET cannot call C varargs on Linux. One item per service in the login keyring, labelled `Edgemodders key: <name>`, with the attributes `xdg:schema = org.edgemodders.Key` and `service = <id>`, so a modder can set one with no tool:
+
+    secret-tool store --label='Edgemodders key: gemini' xdg:schema org.edgemodders.Key service gemini
+
+(`secret-tool` is in the `libsecret-tools` package.) Unchanged from Windows: the environment variable wins, `used-by.json` in the keys folder (`~/.config/Edgemodders/keys` on Linux, or `EDGEMODDERS_KEYS_DIR`), the answers' shapes. A key from the store still answers `source: "file"`, meaning the shared store, so REDcode's Keys view needs no change; `unreadable` is always false on Linux. No cache: each read is one D-Bus call, so a key another tool sets is seen at once. With no Secret Service (a bare window manager, a server), the methods answer an error that says to set the environment variable.
+
+Not shared with the game's Proton prefix: REDnode in the game keeps its keys with Wine's DPAPI inside the prefix (`keys.mjs`), a separate store. The environment variables reach both.
+
+`tools/linux/keys-check.py` ran on the Linux laptop (GNOME Keyring 40, libsecret 0.20.5): 19 of 19 passed (refused without `--keys`; set, get, info, list, replace, delete; another REDbridge reading and setting the same key; the variable winning; bad keys and ids refused; nothing left behind). A check over D-Bus outside libsecret found one item per service with both attributes and the label, and none after delete. The Windows build compiles unchanged; its file code is the same.
+
 ### What a native Linux version takes
 
 | Piece | Work | Estimate (rough) |
@@ -241,7 +253,7 @@ Unverified in game: that the game plays a sound imported on Linux (the same hand
 | Textures: the small gaps left (JPEG EXIF sRGB, 16-bit PNG, TIFF writing) | | 1 to 2 days |
 | Paths: the depot/disk helper, the audit, `\` from clients | **Done 2026-12-14** (`Paths.cs`, [Paths](#paths)) | done |
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | **Done 2026-12-14** ([Sound import](#sound-import-2026-12-14)) | done |
-| Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
+| Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | **Done 2026-12-14**: the Secret Service through libsecret ([Keys](#keys-2026-12-14)) | done |
 | Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root; clients choose by platform | **Built 2026-12-14** on `linux-native`: the release workflow's `linux` job (Ubuntu 22.04) builds DirectXTex at pinned commits (`tools/linux/build-directxtex.sh`), publishes self-contained (.NET inside, 69 MB zipped), runs `tools/linux/build.sh`, checks the files and the shim's glibc (2.35 at most), runs `tools/linux/smoke.py` (no game) and zips. Each release attaches it once the branch is merged. First run 49347022387 (2026-12-14) passed; its zip, unpacked on the Linux laptop (Pop!_OS 22.04), passed the smoke check and the whole probe against game 2.51 (63.7 s, only the known Kraken size check soft-failing). No change for Windows clients; no client fetches it yet | done |
 | `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
 | Does the game load Kraken output? | **Yes, 2026-12-14**: a native-packed archive of natively imported textures showed in game ([above](#in-game-2026-12-14)). A natively saved sector is still untried | done for textures |
