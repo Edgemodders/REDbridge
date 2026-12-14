@@ -133,7 +133,7 @@ The owner asked again (2026-12-12): can REDbridge run natively on Linux, as a se
 | `anims.*`, `.anims` import and export, rigged and entity mesh exports | Pass | Pass |
 | `sector.build` | **Two path bugs**, fixed on `linux-native` (below) | Pass |
 | A resaved sector | Same JSON, **different size**: WolvenKit compresses with Kraken when the game's Oodle DLL cannot load ("Oodle couldn't be loaded. Using Kraken.dll instead") | Same size |
-| `project.pack`, read back with `archive.openMod` | Pass (Kraken). **Unverified that the game loads it** | Pass |
+| `project.pack`, read back with `archive.openMod` | Pass (Kraken). The game loads it (textures, 2026-12-14) | Pass |
 | `texture.toPng`, `texture.fileToPng` | Fail: `The type initializer for 'DirectXTexNet.TexHelper' threw an exception` | Pass (same PNG from both) |
 | `texture.imageToPng`, `project.import` of a PNG | Fail: `[RedImage] ... contains invalid data` | Pass |
 | `project.export` of an `.xbm` | **Answers success and writes nothing** | Pass |
@@ -193,7 +193,18 @@ Compared with the Windows build under Wine on the same PC:
 | Mesh export with materials (`s1_001_wa_boot__dawn.mesh`, PNG) | **104 files at the same 104 paths**. 79 images: 67 identical, 12 within 2 per channel. GLB byte-identical. Both `.masklist` files identical | The 21 JSON files differ only in `MaterialRepo` (the folder), `ExportedDateTime` and line endings (LF on Linux) |
 | `texture.imageToPng`, `.xbm` export | Pass | |
 
-Left for textures: CI building `libdxtshim.so` (the build is in `tools/linux/build.sh` and its README), JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF writing, and whether the game shows a natively imported texture the same (a hand test, with the Kraken one).
+Left for textures: CI building `libdxtshim.so` (the build is in `tools/linux/build.sh` and its README), JPEG's EXIF sRGB flag and 16-bit PNG (read as 8-bit), TIFF writing.
+
+### In game (2026-12-14)
+
+**Passed: the game loads a natively built, Kraken-compressed archive and shows its textures.** Built on the laptop with the native linux-x64 build (`bin/linux-test/make-testmod2.py`, git-ignored): five main-menu textures extracted, recoloured into magenta and cyan stripes, imported with `project.import` (TEXG_Generic_UI, DXTAlpha or QualityColor, gamma) and packed with `project.pack` into one 3.1 MB archive, all through Kraken ("Oodle couldn't be loaded"). Played in game 2.51 under Proton Experimental (Steam Flatpak), with RED4ext 1.32.0, Codeware 1.22.0, ArchiveXL 1.29.0, TweakXL 1.13.0, redscript 0.5.32 and REDnode 0.97.0.
+
+| What | Result |
+|---|---|
+| `menu_background_pl` (4K, 1080p and 720p copies) | **Striped in game** (the owner): the main menu background and its update thumbnails |
+| `expansion_logo` (4K and 1080p copies) | Unchanged in game. A first build replaced only the 4K copy; the game picks a copy by resolution (1920 x 1200 here uses `_1080p`). The second build replaced both, and the white "Phantom Liberty" text still showed, so that text is drawn from somewhere else (not looked for). The atlas holds the Phantom Liberty purchase panel (QR code, Songbird), which a player who owns the expansion may never see |
+
+So the native texture path (decode, import with DirectXTex on the CPU, pack with Kraken) gives files the game uses. Not checked in game: a natively resaved CR2W file other than a texture (such as a `sector.build` sector).
 
 ### What a native Linux version takes
 
@@ -207,7 +218,7 @@ Left for textures: CI building `libdxtshim.so` (the build is in `tools/linux/bui
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
 | Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root, framework dependent or self-contained; clients choose by platform | No change for Windows clients | 1 day |
 | `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
-| Does the game load Kraken output? | One hand test: a native-packed archive and a native-saved file in game under Proton | 1 hour of the owner's time |
+| Does the game load Kraken output? | **Yes, 2026-12-14**: a native-packed archive of natively imported textures showed in game ([above](#in-game-2026-12-14)). A natively saved sector is still untried | done for textures |
 
 About **2 weeks** left for REDbridge (estimated 2 to 4 weeks after the spike; the texture work took a day). No breaking change for Windows: the Linux version is an extra zip.
 
@@ -286,4 +297,4 @@ Each tool needs: pick the zip for the platform, the executable's name, a .NET lo
 - **What is Linux for?** Automated checks and servers need only L1. Modders on Linux using EDGEdeck or REDcode need all three, since EDGEmat and texture previews depend on textures.
 - **REDnode under Proton:** its plugin and host run inside the game's Windows environment, so it wants the Windows build rather than this one. Whether that build runs there is untested; see [Proton](#proton-the-windows-build-under-wine).
 - **Self-contained or not:** 148 MB with .NET inside, against asking players to install .NET 10.
-- **Does the game accept Kraken's output?** The Windows build reads it, but the game has not tried it.
+- **Does the game accept Kraken's output?** Yes for an archive of textures (2026-12-14, [in game](#in-game-2026-12-14)). A Kraken-compressed sector or mesh is still untried.
