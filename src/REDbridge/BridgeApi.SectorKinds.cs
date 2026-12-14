@@ -31,7 +31,7 @@ public sealed partial class BridgeApi
     private const string BoxOccluder = @"engine\meshes\editor\box_occluder.w2mesh";
 
     /// <summary>Kinds that take no resource.</summary>
-    private static bool NeedsNoResource(string kind) => kind is "light" or "occluder";
+    private static bool NeedsNoResource(string kind) => kind is "light" or "occluder" or "collision";
 
     /// <summary>Kinds placed at a point: their bounds are the position, not a mesh's box.</summary>
     private static bool IsPointKind(string kind) => kind is "light" or "particle" or "effect";

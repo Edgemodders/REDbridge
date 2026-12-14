@@ -121,15 +121,28 @@ A texture group name works the same way (`"TEXG_Generic_Data"`). An object, `{ "
 
 | `kind` | `resource` | `props` (defaults) | Streams in at |
 |---|---|---|---|
-| `mesh` | a `.mesh` | none; `solid: true` on the object for a mesh that stops V | 11 × its size, 40 to 400 m |
-| `entity` | an `.ent` | none | 11 × its size, 40 to 400 m |
+| `mesh` | a `.mesh` | `collision: "box"` adds a collision box fitted to its bounds, with `collisionPreset` and `collisionMaterial`; `solid: true` on the object bakes the mesh itself as one that stops V | 11 × its size, 40 to 400 m |
+| `entity` | an `.ent` | `collision: "box"`, as a mesh | 11 × its size, 40 to 400 m |
 | `light` | none | `type` (`point`, `spot`, `area`), `color` [r, g, b] 0 to 255, `intensity` (100), `radius` (5), `innerAngle` (30), `outerAngle` (45), `ev` (0), `temperature` (-1), `autoHide` (9 × radius, 15 to 400 m), `shadows` (false), `clampAttenuation` (true) | `autoHide` + 5 m |
 | `particle` | a `.particle` | `autoHide` (-1, the game decides), `autoHideRange` (2), `emissionRate` (0) | 25 m |
 | `effect` | an `.effect` | `streamingOverride` (0) | 30 m |
 | `decal` | a decal material, `.mi` | `alpha` (1), `color` [r, g, b] 0 to 1 (white), `autoHide` (25), `flipX`, `flipY`, `stretch` (false), `roughnessScale` (1), `normalThreshold` (1) | `autoHide` + 5 m |
 | `occluder` | a mesh; the game's editor box by default | `type` (`Default`, `None`, `Detail`, `MinorInterior`, `MajorInterior`, `Exterior`), `autoHideScale` (0 to 255, 255) | 11 × its size, 40 to 400 m |
+| `collision` | none | `shapes` (one 1 m box), `preset` (`World Static`), `material` (`concrete.physmat`) | 11 × its size, 40 to 400 m |
 
-A decal projects through its node's box, and the editor box occluder fills it, so the object's `scale` is its size in metres. Checked by the probe (each kind written and read back); not yet tried in the game. The game keeps its own decals only in cooked form (`worldCookedStaticDecalNode`), so whether 2.51 draws a plain decal node is unverified.
+A decal projects through its node's box, and the editor box occluder fills it, so the object's `scale` is its size in metres.
+
+A `collision` object is the game's own collision node: invisible shapes that stop V, people, bullets and cars, placed, turned and scaled with the object. Each shape is in the object's own space, sizes in full metres:
+
+```jsonc
+"shapes": [
+  { "type": "box", "size": [4, 0.5, 3], "position": [0, 0, 1.5] },
+  { "type": "sphere", "radius": 0.75, "position": [3, 0, 0.75], "material": "wood.physmat" },
+  { "type": "capsule", "radius": 0.3, "length": 2, "axis": "z" }   // length: its straight part; axis x, y or z (z, upright)
+]
+```
+
+Each shape may also take a `rotation` (a quaternion, x y z w). `preset` is one of the game's collision presets (`engine\physics\collision_presets.json`: `World Static`, `Block Player and Vehicles`, `Player Blocker` and the rest) and `material` one of its physics materials (`base\physics\physicsmaterials.physmatlib`, the footstep and bullet surface: `concrete.physmat`, `metal.physmat`, `wood.physmat` and the rest); a name the game's lists do not have is written as given, with a warning. The game keeps its own collision only cooked (`worldCookedCollisionNode`); 2.51's own shapes hold the same records, so the values here follow them, but whether 2.51 loads a plain collision node from a mod's sector is unverified. Checked by the probe (each kind written and read back); not yet tried in the game. The game keeps its own decals only in cooked form (`worldCookedStaticDecalNode`), so whether 2.51 draws a plain decal node is unverified.
 
 ## Repository layout
 
@@ -175,7 +188,7 @@ REDbridge pins a WolvenKit version and tracks its releases. Changes that make Wo
 
 REDbridge links WolvenKit's libraries, which are GPL-3.0, so REDbridge is GPL-3.0 (version 3 only). REDcode's extensions talk to it only over stdio and keep their own license.
 
-Parts of REDbridge are adapted from [NCWE-CE](https://github.com/Open2077/NCWE-CE) (Night City World Editor), by the Open//77 team, GPL-3.0-only. Each such file keeps a notice naming NCWE and the commit it came from: `src/REDbridge/BridgeApi.SectorKinds.cs` (the scene kinds above). This repository contains no game files and no data extracted from them. Single-player modding only.
+Parts of REDbridge are adapted from [NCWE-CE](https://github.com/Open2077/NCWE-CE) (Night City World Editor), by the Open//77 team, GPL-3.0-only. Each such file keeps a notice naming NCWE and the commit it came from: `src/REDbridge/BridgeApi.SectorKinds.cs` (the scene kinds above) and `src/REDbridge/BridgeApi.SectorCollision.cs` (collision objects). This repository contains no game files and no data extracted from them. Single-player modding only.
 
 ## License
 

@@ -39,7 +39,7 @@ public sealed partial class BridgeApi
     public sealed class SceneObject
     {
         public string Id { get; set; } = "";
-        /// <summary>mesh, entity, light, particle, effect, decal or occluder.</summary>
+        /// <summary>mesh, entity, light, particle, effect, decal, occluder or collision.</summary>
         public string Kind { get; set; } = "mesh";
         /// <summary>The game path of the mesh, entity template, particle system (.particle), effect (.effect) or decal material (.mi); none for a light; for an occluder, its mesh, by default the game's editor box.</summary>
         public string? Resource { get; set; }
@@ -132,6 +132,7 @@ public sealed partial class BridgeApi
         ["effect"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building, 1),
         ["occluder"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 1),
         ["decal"] = (Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_Culling_IsCullable, 1),
+        ["collision"] = (Enums.ENodeFlags.FLAG_Building, 1),
     };
 
     private const uint NodeDataBufferFlags = 7471104; // as on base-game 2.5 sectors
@@ -197,6 +198,7 @@ public sealed partial class BridgeApi
             errors.Add("The scene has no objects and no removals");
         }
         var refs = new HashSet<string>(StringComparer.Ordinal);
+        var collisionShapes = new Dictionary<SceneObject, List<CollisionShapeSpec>>(ReferenceEqualityComparer.Instance);
         var gameLoaded = _host.GameDir is not null;
         if (!gameLoaded)
         {
@@ -214,7 +216,7 @@ public sealed partial class BridgeApi
             }
             if (!NodeSetup.ContainsKey(o.Kind))
             {
-                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal or occluder");
+                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder or collision");
             }
             if (o.Kind == "occluder" && o.Props?.TryGetValue("type", out var occluderType) == true)
             {
@@ -225,6 +227,24 @@ public sealed partial class BridgeApi
                 catch (InvalidDataException e)
                 {
                     errors.Add($"{label}: {e.Message}");
+                }
+            }
+            if (o.Kind == "collision")
+            {
+                var shapes = ShapesOf(o, errors, label);
+                collisionShapes[o] = shapes;
+                CheckPhysicsNames(label, Prop(o.Props ?? [], "preset", DefaultCollisionPreset), shapes, warnings);
+            }
+            if (o.Props?.TryGetValue("collision", out var fit) == true)
+            {
+                if (o.Kind is not ("mesh" or "entity") || fit.ValueKind != JsonValueKind.String || fit.GetString() != "box")
+                {
+                    errors.Add($"{label}: props.collision takes \"box\", on a mesh or an entity");
+                }
+                else
+                {
+                    var material = Prop(o.Props, "collisionMaterial", DefaultCollisionMaterial);
+                    CheckPhysicsNames(label, Prop(o.Props, "collisionPreset", DefaultCollisionPreset), [new("box", [1, 1, 1], [0, 0, 0], [0, 0, 0, 1], material)], warnings);
                 }
             }
             if (NodeSetup.ContainsKey(o.Kind) && !NeedsNoResource(o.Kind) && string.IsNullOrEmpty(o.Resource))
@@ -278,6 +298,7 @@ public sealed partial class BridgeApi
         var archiveDir = Path.Combine(projectDir, "source", "archive");
         string? sectorFile = null, blockFile = null;
         Bounds? streamingBox = null;
+        var nodeCount = 0;
         if (model.Objects.Count > 0)
         {
             // Bounds per object: given, read from the game, or a unit box.
@@ -293,12 +314,15 @@ public sealed partial class BridgeApi
             float[] boxMax = [float.MinValue, float.MinValue, float.MinValue];
             var largestRange = 0f;
 
-            for (var i = 0; i < model.Objects.Count; i++)
+            var queue = new List<SceneObject>(model.Objects);
+            for (var i = 0; i < queue.Count; i++)
             {
-                var o = model.Objects[i];
+                var o = queue[i];
+                var shapes = o.Kind == "collision" ? collisionShapes[o] : null;
                 // A decal projects through, and an editor occluder fills, a 1 m box around its position, scaled by the node.
                 var centred = new Bounds([-0.5f, -0.5f, -0.5f], [0.5f, 0.5f, 0.5f]);
                 var local = o.Bounds
+                    ?? (shapes is not null ? ShapesBounds(shapes) : null)
                     ?? (o.Kind == "decal" || (o.Kind == "occluder" && string.IsNullOrEmpty(o.Resource)) ? centred : null)
                     ?? ((gameLoaded || !mods.IsEmpty) && !IsPointKind(o.Kind) ? TryReadBounds(o.Resource!, mods, warnings) : null)
                     ?? new Bounds([-0.5f, -0.5f, 0f], [0.5f, 0.5f, 1f]);
@@ -308,7 +332,20 @@ public sealed partial class BridgeApi
                 var secondary = o.Streaming?.Secondary ?? primary * 0.8f;
                 largestRange = Math.Max(largestRange, Math.Max(primary, secondary));
 
-                sector.Nodes.Add(new CHandle<worldNode>(NodeFor(o)));
+                if (o.Props?.TryGetValue("collision", out var fitted) == true && fitted.ValueKind == JsonValueKind.String && fitted.GetString() == "box")
+                {
+                    var box = new SceneObject
+                    {
+                        Id = o.Id + "#collision",
+                        Kind = "collision",
+                        Ref = o.Ref + "#collision",
+                        Transform = o.Transform,
+                        Props = new() { ["preset"] = JsonSerializer.SerializeToElement(Prop(o.Props, "collisionPreset", DefaultCollisionPreset)) },
+                    };
+                    collisionShapes[box] = [FittedBox(local, Prop(o.Props, "collisionMaterial", DefaultCollisionMaterial))];
+                    queue.Insert(i + 1, box);
+                }
+                sector.Nodes.Add(new CHandle<worldNode>(shapes is not null ? CollisionNode(o, shapes, Prop(o.Props ?? [], "preset", DefaultCollisionPreset)) : NodeFor(o)));
                 var setup = NodeSetup[o.Kind];
                 var position = new Vector3 { X = o.Transform.Position[0], Y = o.Transform.Position[1], Z = o.Transform.Position[2] };
                 // Base-game mesh nodes stream from the middle of their bounds; entities and lights from their position.
@@ -320,17 +357,18 @@ public sealed partial class BridgeApi
                     Transform = new Transform
                     {
                         Position = new Vector4 { X = position.X, Y = position.Y, Z = position.Z, W = 0 },
-                        Orientation = new Quaternion { I = o.Transform.Rotation[0], J = o.Transform.Rotation[1], K = o.Transform.Rotation[2], R = o.Transform.Rotation[3] },
+                        // A collision actor carries its own rotation and scale, and the game's collision setups have none.
+                        Orientation = shapes is not null ? new Quaternion { I = 0, J = 0, K = 0, R = 1 } : new Quaternion { I = o.Transform.Rotation[0], J = o.Transform.Rotation[1], K = o.Transform.Rotation[2], R = o.Transform.Rotation[3] },
                     },
-                    Scale = new Vector3 { X = o.Transform.Scale[0], Y = o.Transform.Scale[1], Z = o.Transform.Scale[2] },
+                    Scale = shapes is not null ? new Vector3 { X = 1, Y = 1, Z = 1 } : new Vector3 { X = o.Transform.Scale[0], Y = o.Transform.Scale[1], Z = o.Transform.Scale[2] },
                     SecondaryRefPointPosition = new Vector3 { X = refPoint.X, Y = refPoint.Y, Z = refPoint.Z },
                     StreamingRefPoint = new Vector3 { X = refPoint.X, Y = refPoint.Y, Z = refPoint.Z },
                     PreboostStreamingRefPoint = new Vector3 { X = position.X, Y = position.Y, Z = position.Z },
                     PatchedNode = 0,
-                    GlobalNodeId = new worldGlobalNodeID { Hash = (ulong)(NodeRef)o.Ref! },
+                    GlobalNodeId = new worldGlobalNodeID { Hash = shapes is not null ? 0UL : (ulong)(NodeRef)o.Ref! },
                     ProxyMeshId = new worldGlobalNodeID { Hash = 0 },
                     ExternalInplaceResourceHash = new CResourceReference<worldCookedPrefabData>(0UL),
-                    NodeIdx = (ulong)i,
+                    NodeIdx = (ulong)(sector.Nodes.Count - 1),
                     NodeFlags = setup.Flags,
                     StreamingPriority = setup.Priority,
                     TodvisMask = 0,
@@ -346,6 +384,7 @@ public sealed partial class BridgeApi
                 }
             }
 
+            nodeCount = sector.Nodes.Count;
             var buffer = RedBuffer.CreateBuffer(NodeDataBufferFlags, []);
             buffer.Data = nodeData;
             buffer.Parent = sector;
@@ -419,8 +458,8 @@ public sealed partial class BridgeApi
             File.Delete(oldXl);
             warnings.Add($"Removed {safeName}.xl, written by an earlier sector.build; {safeName}.archive.xl replaces it");
         }
-        _host.Log.Info($"sector.build {safeName}: {model.Objects.Count} nodes, {removed.Count} removals ({refused.Count} refused) -> {xlWritten ?? "nothing"}");
-        return new SectorBuildResult(safeName, sectorFile, blockFile, xlWritten, sectorFile is null ? null : sectorPath, blockFile is null ? null : blockPath, model.Objects.Count, streamingBox, warnings, removed, refused);
+        _host.Log.Info($"sector.build {safeName}: {nodeCount} nodes, {removed.Count} removals ({refused.Count} refused) -> {xlWritten ?? "nothing"}");
+        return new SectorBuildResult(safeName, sectorFile, blockFile, xlWritten, sectorFile is null ? null : sectorPath, blockFile is null ? null : blockPath, nodeCount, streamingBox, warnings, removed, refused);
     }
 
     private worldNode NodeFor(SceneObject o)

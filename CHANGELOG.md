@@ -14,6 +14,7 @@ How to keep it:
 
 ### New
 
+- `sector.build` bakes collision: a `collision` object of boxes, spheres and capsules, each with its size in metres, place, turn and physics material, under one of the game's collision presets (`World Static` by default), written as the game's own collision node. A mesh or entity with `props.collision: "box"` gets a collision box fitted to its bounds. A preset or material the game's lists do not have is written with a warning. Details in the README's Scene kinds. Checked by the probe; whether game 2.51 loads a plain collision node from a mod's sector is unverified. The collision writing is adapted from NCWE-CE (by the Open//77 team, GPL-3.0-only), at the same commit as below.
 - `sector.build` bakes four more kinds of scene object: `particle` (a `.particle` file), `effect` (an `.effect`), `decal` (a decal material, `.mi`, projected through the object's box) and `occluder` (one of the game's occluder meshes, the editor box by default, sized by the object's scale). Each kind's `props` and defaults are listed in the README's Scene kinds, taken from what the game's own 2.51 sectors hold. Checked by the probe; not yet tried in the game. Whether 2.51 draws a plain decal node is unverified, since the game keeps its own decals only cooked. The node writing is adapted from NCWE-CE (Night City World Editor, by the Open//77 team, GPL-3.0-only): https://github.com/Open2077/NCWE-CE at commit fc1c9a5.
 
 ### Changed

@@ -244,6 +244,52 @@ def main():
                 assert why in str(e), str(e)
         print("   refused: a bad occluder type, a particle without its file")
 
+        # Collision (2026-12-14): a collision object's shapes, and a box fitted to a mesh, as the game's
+        # plain collision node; sizes as PhysX keeps them (half extents, radius, half length).
+        turned = {"rotation": [0, 0, 0.3826834, 0.9238795], "scale": [1, 1, 1]}
+        coll_scene = {"format": 1, "name": "Probe Collision", "objects": [
+            {"id": "wall", "kind": "collision", "transform": dict(turned, position=[-1200.0, 1520.0, 20.0]), "props": {"material": "metal.physmat", "shapes": [
+                {"type": "box", "size": [4, 0.5, 3], "position": [0, 0, 1.5]},
+                {"type": "sphere", "radius": 0.75, "position": [3, 0, 0.75], "material": "wood.physmat"},
+                {"type": "capsule", "radius": 0.3, "length": 2, "position": [-3, 0, 1.3]}]}},
+            {"id": "crate", "kind": "mesh", "resource": mesh["name"], "props": {"collision": "box"}, "transform": dict(turned, position=[-1190.0, 1520.0, 20.0])},
+            {"id": "odd", "kind": "collision", "props": {"preset": "Not A Preset", "material": "cheese.physmat"}, "transform": dict(turned, position=[-1185.0, 1520.0, 20.0])},
+        ]}
+        cb = step("sector.build (collision shapes, a mesh's fitted box)", lambda: b.call("sector.build", project=project, scene=coll_scene))
+        assert cb["nodes"] == 4, cb
+        assert any("'Not A Preset' is not one of the game's" in w for w in cb["warnings"]) and any("'cheese.physmat'" in w for w in cb["warnings"]) and len(cb["warnings"]) == 2, cb["warnings"]
+        croot = json.loads(b.call("cr2w.fileToJson", file=cb["sector"])["json"])["Data"]["RootChunk"]
+        cn = [n["Data"] for n in croot["nodes"]]
+        cd = croot["nodeData"]["Data"]
+        assert [n["$type"] for n in cn] == ["worldCollisionNode", "worldMeshNode", "worldCollisionNode", "worldCollisionNode"], [n["$type"] for n in cn]
+        assert [d["nodeIdx"] for d in cd] == ["0", "1", "2", "3"], [d["nodeIdx"] for d in cd]
+        # The game's collision setups are unrotated and unscaled, with no global id; the actor carries the turn.
+        for d in (cd[0], cd[2]):
+            assert d["transform"]["orientation"]["r"] == 1 and d["scale"]["X"] == 1 and d["globalNodeId"]["hash"] == "0" and d["nodeFlags"] == "FLAG_Building", d
+        actor = cn[0]["compiledData"]["Data"]["Actors"][0]
+        assert round(actor["Orientation"]["k"], 4) == 0.3827 and actor["Position"]["x"]["Bits"] == -1200 * 131072, actor["Orientation"]
+        box, ball, pill = actor["Shapes"]
+        assert box["ShapeType"] == "Box" and [box["Size"][k] for k in "XYZ"] == [2, 0.25, 1.5] and box["ProxyType"] == "CharacterObstacle", box
+        assert box["Preset"]["$value"] == "World Static" and box["Materials"][0]["$value"] == "metal.physmat", box
+        assert ball["ShapeType"] == "Sphere" and ball["Size"]["X"] == 0.75 and ball["Materials"][0]["$value"] == "wood.physmat", ball
+        assert pill["ShapeType"] == "Capsule" and round(pill["Size"]["X"], 3) == 0.3 and pill["Size"]["Y"] == 1 and round(pill["Rotation"]["j"], 4) == -0.7071, pill
+        assert cn[0]["numActors"] == 1 and cn[0]["numShapeInfos"] == 3 and cn[0]["numMaterials"] == 2 and cn[0]["lod"] == 1, cn[0]
+        fitted = cn[2]["compiledData"]["Data"]["Actors"][0]["Shapes"][0]
+        half = [(mi["bounds"]["max"][k] - mi["bounds"]["min"][k]) / 2 for k in range(3)]
+        assert fitted["ShapeType"] == "Box" and all(abs(fitted["Size"][a] - h) < 1e-4 for a, h in zip("XYZ", half)), (fitted["Size"], half)
+        print("   wall:", [s["ShapeType"] for s in actor["Shapes"]], "crate's box half extents:", [round(fitted["Size"][a], 3) for a in "XYZ"], "streaming:", [round(d["streamingDistance"], 1) for d in cd])
+        coll_back = step("sector.nodes (collision, root)", lambda: b.call("sector.nodes", path=cb["sectorPath"], root=os.path.join(project, "source", "archive")))
+        assert [i["kind"] for i in coll_back["items"]] == [n["$type"] for n in cn], coll_back["items"]
+        for bad, why in [({"id": "c", "kind": "collision", "props": {"shapes": [{"type": "cone"}]}}, "not box, sphere or capsule"),
+                         ({"id": "c", "kind": "collision", "props": {"shapes": [{"type": "box", "size": [1, 0, 1]}]}}, "size must be above 0"),
+                         ({"id": "c", "kind": "light", "props": {"collision": "box"}}, "props.collision takes")]:
+            try:
+                b.call("sector.build", project=project, name="bad_collision", scene={"format": 1, "objects": [dict(bad, transform=at(0.0))]})
+                raise AssertionError(f"accepted: {bad}")
+            except RuntimeError as e:
+                assert why in str(e), str(e)
+        print("   refused: a cone, a flat box, a fitted box on a light")
+
         # Mod files (issue #12): mesh.info and sector.build read a project's loose files and a mod's archive.
         loose = os.path.join(project, "source", "archive")
         copy_mesh, copy_ent = "redbridge_probe\\crate_copy.mesh", "redbridge_probe\\crate_copy.ent"
