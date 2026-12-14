@@ -15,6 +15,7 @@ How to keep it:
 ### Fixed
 
 - A mask with layers of three or more sizes no longer imports with a wrong layer (issue #29: https://github.com/Edgemodders/REDbridge/issues/29). An `.mlmask` keeps two sizes, the largest and the smallest, and WolvenKit's importer wrote any layer at a third size wrong. `project.import` of a `.masklist` now scales such layers up to the largest size before the import, and its answer's new `mask` lists the sizes and each layer it scaled. Two sizes or one import as before.
+- `sector.nodes` reads the four game sectors it failed on (issue #30: https://github.com/Edgemodders/REDbridge/issues/30), found by REDcode's world index. Three store a device's skill checks as a container class that WolvenKit's types do not expect (an access point's, a window's and a window blind's): that one property is now left empty and named in `warnings`, and the rest of the sector reads, where before the whole sector failed with "is not a CR2W file". This applies to `sector.nodes` only, never to a document opened for editing, where a save would lose the property. The fourth, `ep1\exterior_-40_-38_0_0`, has an instanced occluder whose copies WolvenKit reads out of step, as numbers no placement has (some infinite), which made the whole answer fail with "An error occured during serialization". Such copies are now left out with a warning naming the entry, and the occluder keeps its own box.
 
 ## 0.23.0 (2026-12-04)
 

@@ -39,6 +39,7 @@ public sealed class BridgeHost
     public ILoggerService Log => _services.GetRequiredService<ILoggerService>();
     public IHashService Hashes => _services.GetRequiredService<IHashService>();
     public Red4ParserService Parser => _services.GetRequiredService<Red4ParserService>();
+    public IHookService Hooks => _services.GetRequiredService<IHookService>();
     public IArchiveManager Archives => _services.GetRequiredService<IArchiveManager>();
     public IModTools ModTools => _services.GetRequiredService<IModTools>();
 

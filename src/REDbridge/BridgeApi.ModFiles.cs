@@ -100,7 +100,13 @@ public sealed partial class BridgeApi
     /// Reads a resource as CR2W: from <paramref name="mods"/> first, then the game's archives. The
     /// name is the game's own name for a game file, else the path as given.
     /// </summary>
-    private (string Name, CR2WFile File) ReadResource(string pathOrHash, ModFiles? mods)
+    /// <summary>
+    /// A game or mod file read as CR2W. With <paramref name="lenient"/>, for answers that only read
+    /// (never for a document that may be saved), a property the file stores with another handle type
+    /// than WolvenKit's type tables expect is left empty and named in that list, instead of failing
+    /// the whole file (issue #30).
+    /// </summary>
+    private (string Name, CR2WFile File) ReadResource(string pathOrHash, ModFiles? mods, List<string>? lenient = null)
     {
         if (mods is not null && !mods.IsEmpty)
         {
@@ -108,7 +114,8 @@ public sealed partial class BridgeApi
             if (ms is not null)
             {
                 var name = pathOrHash.Replace('/', '\\');
-                return (name, _host.Parser.ReadRed4File(ms) ?? throw new InvalidDataException($"'{name}' is not a CR2W file"));
+                var read = lenient is null ? _host.Parser.ReadRed4File(ms) : ReadLenient(ms, lenient);
+                return (name, read ?? throw new InvalidDataException($"'{name}' is not a CR2W file"));
             }
             if (_host.GameDir is null)
             {
@@ -120,6 +127,42 @@ public sealed partial class BridgeApi
             }
         }
         var file = Find(pathOrHash);
-        return (file.Name, ReadCr2w(file));
+        if (lenient is null)
+        {
+            return (file.Name, ReadCr2w(file));
+        }
+        using var game = new MemoryStream();
+        file.Extract(game);
+        return (file.Name, ReadLenient(game, lenient) ?? throw new InvalidDataException($"'{file.Name}' is not a CR2W file"));
+    }
+
+    /// <summary>
+    /// Reads as WolvenKit's parser does, with its own fixes for type mismatches first. A mismatch it
+    /// cannot fix on a handle property (a device's skill checks stored as another container class, in
+    /// three Night City sectors) leaves that property empty and is noted, so the rest of the file reads.
+    /// </summary>
+    private CR2WFile? ReadLenient(Stream stream, List<string> notes)
+    {
+        stream.Position = 0;
+        using var reader = new CR2WReader(stream, System.Text.Encoding.Default, true) { LoggerService = _host.Log };
+        reader.ParsingError += e =>
+        {
+            if (_host.Hooks.OnParsingError(e) || WolvenKit.RED4.Types.TypeGlobal.OnParsingError(e))
+            {
+                return true;
+            }
+            if (e is WolvenKit.RED4.Types.InvalidRTTIEventArgs a && a.ExpectedType.StartsWith("handle:", StringComparison.Ordinal))
+            {
+                var note = $"{a.PropertyName} left empty: the file stores {a.ActualType}, where WolvenKit's types say {a.ExpectedType}";
+                if (!notes.Contains(note))
+                {
+                    notes.Add(note);
+                }
+                a.Value = null;
+                return true;
+            }
+            return false;
+        };
+        return reader.ReadFile(out var file) == EFileReadErrorCodes.NoError ? file : null;
     }
 }

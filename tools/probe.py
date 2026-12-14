@@ -319,6 +319,19 @@ def main():
     assert all("hide" not in i for i in hid if i["kind"] == "worldCookedCollisionNode")
     print(f"   exterior_-6_4_0_2: {len(prox)} proxy meshes, 677 hidden up close; entry 53 shows from {hid[53]['hide']['near']:.1f} to {hid[53]['hide']['far']:.1f} m")
 
+    # The four sectors that did not read (issue #30, from REDcode's world index): three store a device's skill
+    # checks as a container class WolvenKit's types do not expect, left empty; one has an occluder whose copies
+    # read out of step, left out. Each answers with its entries and one warning saying what was left.
+    hard = {
+        "exterior_-21_-1_0_0": "WindowBlindersControllerPS.windowBlindersSkillChecks left empty",
+        "exterior_-17_21_0_0": "AccessPointControllerPS.accessPointSkillChecks left empty",
+        "exterior_-23_1_4_0": "WindowControllerPS.windowSkillChecks left empty",
+        "ep1\\exterior_-40_-38_0_0": "the occluder's copies do not read as placements",
+    }
+    for sec, why in hard.items():
+        got = step(f"sector.nodes {sec} (issue #30)", lambda: b.call("sector.nodes", path=D + sec + ".streamingsector", bounds=True))
+        assert got["items"] and any(why in w for w in got["warnings"]), (len(got["items"]), got["warnings"])
+
     # cr2w inside parsed buffers (issue #24, from REDcode): an instanced mesh node's inner nodes and its transforms.
     kab = "base\\worlds\\03_night_city\\_compiled\\default\\exterior_-11_11_0_1.streamingsector"
     kdoc = b.call("cr2w.open", path=kab)["doc"]

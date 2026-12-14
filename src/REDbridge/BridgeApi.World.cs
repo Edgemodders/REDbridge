@@ -317,7 +317,8 @@ public sealed partial class BridgeApi
     public SectorNodes SectorNodesOf(string path, IReadOnlyList<string>? kinds = null, bool bounds = false, string? archive = null, string? root = null, bool ranges = false)
     {
         using var mods = ModFiles.Open(_host, archive, root);
-        var (name, cr2w) = ReadResource(path, mods);
+        var unread = new List<string>();
+        var (name, cr2w) = ReadResource(path, mods, unread);
         if (cr2w.RootChunk is not worldStreamingSector sector)
         {
             throw new InvalidDataException($"'{name}' is a {TypeNameOf(cr2w.RootChunk)}, not a streaming sector");
@@ -326,7 +327,7 @@ public sealed partial class BridgeApi
         {
             throw new InvalidDataException($"'{name}': its node data could not be read");
         }
-        var warnings = new List<string>();
+        var warnings = unread.ToList();
         var keep = kinds is { Count: > 0 } ? new HashSet<string>(kinds.Select(k => k.StartsWith("world", StringComparison.Ordinal) ? k : "world" + char.ToUpperInvariant(k[0]) + k[1..]), StringComparer.OrdinalIgnoreCase) : null;
 
         // Hash to reference path, from the sector's own list (2.5 hashes the path with every '#' left out).
@@ -423,7 +424,8 @@ public sealed partial class BridgeApi
                     }
                 }
             }
-            if (world is null && node is worldInstancedOccluderNode { WorldBounds: var wb } && wb.Max.X >= wb.Min.X)
+            if (world is null && node is worldInstancedOccluderNode { WorldBounds: var wb } && wb.Max.X >= wb.Min.X
+                && new float[] { wb.Min.X, wb.Min.Y, wb.Min.Z, wb.Max.X, wb.Max.Y, wb.Max.Z }.All(float.IsFinite))
             {
                 world = BoundsOf(wb);
                 from = "node";
@@ -651,12 +653,26 @@ public sealed partial class BridgeApi
                 [(float)sx, (float)sy, (float)sz]);
             list.Add(Compose(entry, local));
         }
+        // A buffer WolvenKit read out of step gives numbers no placement has: copies of 1e-22 metres,
+        // places 1e+25 metres away, infinities (issue #30: ep1\exterior_-40_-38_0_0, whose read logs
+        // "Chunk size mismatch"). One such copy means the whole buffer is misread, so none is given.
+        if (list.Any(p => !Plausible(p)))
+        {
+            warnings.Add($"entry {index}: the occluder's copies do not read as placements (its data was read out of step), so they are left out");
+            return [];
+        }
         if (sheared)
         {
             warnings.Add($"entry {index}: an occluder copy's axes are not square to each other; its shear is left out");
         }
         return list;
     }
+
+    /// <summary>A placement the game could have: finite, within 1,000 km, scales from a micrometre to 1,000 km.</summary>
+    private static bool Plausible(Placement p) =>
+        p.Position.All(v => float.IsFinite(v) && Math.Abs(v) < 1e6f)
+        && p.Rotation.All(float.IsFinite)
+        && p.Scale.All(v => float.IsFinite(v) && Math.Abs(v) is > 1e-6f and < 1e6f);
 
     private static double Length(double[] v) => Math.Sqrt(Dot(v, v));
 
