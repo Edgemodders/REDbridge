@@ -257,7 +257,9 @@ public sealed partial class BridgeApi
     /// <c>mesh</c> the mesh's box at the entry's place, <c>node</c> the node's own world box, <c>none</c>
     /// no box. With <c>bounds</c>, <see cref="InstanceBounds"/> holds each copy's world box, in the
     /// order of <see cref="Instances"/>, when the mesh's box could be read. <see cref="Hide"/> is set
-    /// when the node, or the inner node the entry places, keeps hide distances.
+    /// when the node, or the inner node the entry places, keeps hide distances. <see cref="Actors"/> is
+    /// set for collision nodes: each actor's world place, in the order sector.build's removals and
+    /// changes count them.
     /// </summary>
     public sealed record NodeEntry(
         int Index,
@@ -275,7 +277,8 @@ public sealed partial class BridgeApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Range = null,
         string BoundsFrom = "none",
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Bounds>? InstanceBounds = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NodeHide? Hide = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NodeHide? Hide = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Placement>? Actors = null);
 
     /// <summary>
     /// The distances, in metres, at which the game hides a mesh, as its node keeps them:
@@ -447,7 +450,8 @@ public sealed partial class BridgeApi
                 ranges ? RangeOf(i) : null,
                 from,
                 copyBoxes,
-                node is null ? null : HideOf(node, inner)));
+                node is null ? null : HideOf(node, inner),
+                node is null ? null : ActorPlaces(node, e)));
         }
         return ranges
             ? new SectorNodes(name, KindOf(sector.Category), sector.Level, sector.Nodes.Count, items.Count, items, warnings, (int)sector.PersisentNodeIndex, Math.Max(starts.Count, 1))

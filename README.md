@@ -53,7 +53,7 @@ Every method, by group. Each name is `<group>.<method>`, for example `archive.li
 | `cr2w` | toJson, fromJson, fileToJson; document sessions: open, getNode, getNodes, search, patch, save, close, documents, describeType, createInstance | WolvenKit.RED4, WolvenKit.Common |
 | `texture` | toPng (a game texture), fileToPng (an `.xbm` on disk), imageToPng (a plain TGA, DDS, TIFF, BMP, JPG or PNG to PNG, for viewing). Meshes to glTF and sounds to WAV go through `project.export` | WolvenKit.Common |
 | `mesh` | info, infoMany: a mesh's or an entity template's bounds and appearance names, for an asset index; from the game, a mod's `.archive` (`archive`) or a folder of loose files (`root`, such as a project's `source\archive`) | WolvenKit.RED4 |
-| `sector` | build: an EDGEbuilder scene into a streaming sector, a streaming block and an ArchiveXL file in a REDcode project; its resources may be in a mod's `.archive` or a folder of loose files too (`archive`, `root`); `removals` removes node-data entries of the game's own sectors through ArchiveXL's node deletions in the same file, each checked against its sector first, an entity with its proxy meshes (on `main`, not yet in a release). find: the game's streaming sectors with their boxes, filtered by a box, kinds and levels; nodes: one sector's placed things with world transforms, resources, references and streaming ranges, instanced meshes unpacked into one placement per copy | WolvenKit.RED4 |
+| `sector` | build: an EDGEbuilder scene into a streaming sector, a streaming block and an ArchiveXL file in a REDcode project; its resources may be in a mod's `.archive` or a folder of loose files too (`archive`, `root`); `removals` removes node-data entries of the game's own sectors through ArchiveXL's node deletions in the same file, each checked against its sector first, an entity with its proxy meshes; on `main`, not yet in a release: a removal of some copies or collision actors only, and `changes` to the game's own nodes in place (see Editing the game's own world).  find: the game's streaming sectors with their boxes, filtered by a box, kinds and levels; nodes: one sector's placed things with world transforms, resources, references and streaming ranges, instanced meshes unpacked into one placement per copy | WolvenKit.RED4 |
 | `project` | pack (a folder into `<modName>.archive` through WolvenKit's packer, with warnings for paths with capital letters or spaces); export (a file under `source/archive` to the same path under `source/raw`: glTF, an image, WAV and so on) and import (back again, an existing texture keeping all its settings; a GLB over a `template` mesh for a new asset, 0.9.0; an image with a `texture` setup, a preset `color`, `normal` or `grayscale` or the setup's fields, reporting the setup written), each listing the files written | WolvenKit.Modkit |
 | `tweakdb` | types, records (by type, subtypes included, or path prefix, with chosen flats and LocKey text), record, flat, search, names (ids to paths, no load needed). Read offline from the game's `tweakdb_ep1.bin`, loaded on the first call in about 12 s | WolvenKit.RED4 |
 | `sound` | events: the sound event names WolvenKit knows, with their Wwise hashes, which name the event groups in `sfx_container.opusinfo`; importWavs: override game sound effects in a project from `<hash>.wav` files, writing the changed `.opuspak` files and a new index into its `source/archive` (0.9.0) | WolvenKit.Modkit's `soundEvents.json`, `OpusInfo` and opus-tools |
@@ -143,6 +143,42 @@ A `collision` object is the game's own collision node: invisible shapes that sto
 ```
 
 Each shape may also take a `rotation` (a quaternion, x y z w). `preset` is one of the game's collision presets (`engine\physics\collision_presets.json`: `World Static`, `Block Player and Vehicles`, `Player Blocker` and the rest) and `material` one of its physics materials (`base\physics\physicsmaterials.physmatlib`, the footstep and bullet surface: `concrete.physmat`, `metal.physmat`, `wood.physmat` and the rest); a name the game's lists do not have is written as given, with a warning. The game keeps its own collision only cooked (`worldCookedCollisionNode`); 2.51's own shapes hold the same records, so the values here follow them, but whether 2.51 loads a plain collision node from a mod's sector is unverified. Checked by the probe (each kind written and read back); not yet tried in the game. The game keeps its own decals only in cooked form (`worldCookedStaticDecalNode`), so whether 2.51 draws a plain decal node is unverified.
+
+## Editing the game's own world
+
+`sector.build` also edits the game's own sectors in place, written into the same `.archive.xl` for ArchiveXL to apply as each sector loads. Each edit names a node-data entry as `sector.nodes` gives it: `sector`, `index`, `kind` (its node's class) and, when it has one, `hash` (its global id). It is checked against the game's sector before anything is written; one that fails comes back with why, and the rest of the bake goes on. ArchiveXL applies them only while the sector has the same count of entries, each node the same class and the same count of copies or actors, so a game update that changes a sector turns the edits off instead of hitting the wrong thing.
+
+`removals` takes an entry away, an entity with its proxy meshes (the stand-ins the game shows from far). With `instances` or `actors`, only those go:
+
+```jsonc
+"removals": [
+  { "sector": "base\\worlds\\...\\exterior_-37_-41_0_0.streamingsector", "index": 56, "kind": "instancedMeshNode", "instances": [0, 2] },
+  { "sector": "...", "index": 64, "kind": "cookedCollisionNode", "actors": [1] }
+]
+```
+
+`changes` changes an entry, all places in the world as `sector.nodes` gives them:
+
+```jsonc
+"changes": [
+  { "sector": "...", "index": 44, "kind": "cookedStaticMeshNode", "position": [x, y, z], "orientation": [0, 0, 0.38, 0.92], "scale": [2, 2, 2] },
+  { "sector": "...", "index": 238, "kind": "entityNode", "appearance": "default", "resource": "base\\...\\other.ent" },
+  { "sector": "...", "index": 140, "kind": "populationSpawnerNode", "record": "Character.Judy" },
+  { "sector": "...", "index": 56, "kind": "instancedMeshNode", "instances": [{ "index": 1, "position": [x, y, z] }] },
+  { "sector": "...", "index": 64, "kind": "cookedCollisionNode", "actors": [{ "index": 0, "position": [x, y, z], "orientation": [0, 0, 0, 1] }] }
+]
+```
+
+| Part | Takes | Notes |
+|---|---|---|
+| The entry | `position`, `orientation` (a quaternion), `scale` | Scale 0 hides it. A moved entity's proxy meshes move with it (`proxies: false` leaves them); a resized or restyled one keeps its proxies' old size or look, with a warning. |
+| `resource` | meshes, entities, decals, effects, occluders, foliage, terrain | Another mesh, entity template, decal material or effect. One that is not in the game's archives (or the `archive` or `root` given) is written with a warning: the game then needs the mod that has it. |
+| `appearance` | meshes, entities, population spawners, destruction nodes, foliage | |
+| `record` | population spawners | The TweakDB record of who it spawns. |
+| `instances` | instanced meshes, instanced destructible meshes | Each copy's `position`, `orientation`, `scale` (no scale on a destructible's copies). |
+| `actors` | collision nodes, plain and cooked | Each actor's `position` and `orientation`; ArchiveXL does not scale actors. `sector.nodes` lists a collision entry's actors with their places. |
+
+The answer's `changed` and `refusedChanges` list them as `removed` and `refused` list removals. Shape by shape removal inside a collision actor is not offered: ArchiveXL cannot apply it on the current game. ArchiveXL's proxy counts (`nbNodesUnderProxyDiff`) are not written: since ArchiveXL 1.25 a removed node is hidden in place and still counted, so a proxy needs no change. Checked by the probe against game 2.51's sectors, as ArchiveXL's own source reads the file; not yet tried in the game.
 
 ## Repository layout
 

@@ -517,6 +517,76 @@ def main():
         gone = step("sector.build (the same scene, objects gone)", lambda: b.call("sector.build", project=rm_project, scene={**scene, "objects": []}, removals=asked[:1]))
         assert gone["sector"] is None and not os.path.exists(both["sector"]) and any("earlier bake" in w for w in gone["warnings"]), gone
 
+    # sector.build part removals and changes (step 3 of the NCWE review): ArchiveXL's instance and actor deletions and node mutations.
+    # Found by kind in 2.51 sectors that hold an instanced mesh, a collision node, a destructible and a spawner.
+    def first_of(path, kind, parts=None):
+        got = b.call("sector.nodes", path=path)
+        for i in got["items"]:
+            if i["kind"] == kind and (parts is None or len(i.get(parts) or []) >= 3):
+                return i, got["total"]
+        raise AssertionError(f"no {kind} in {path}")
+    ed_sec = "base\\worlds\\03_night_city\\_compiled\\default\\exterior_-37_-41_0_0.streamingsector"
+    ed_im, ed_total = first_of(ed_sec, "worldInstancedMeshNode", "instances")
+    ed_co, _ = first_of(ed_sec, "worldCookedCollisionNode", "actors")
+    ed_st, _ = first_of(ed_sec, "worldCookedStaticMeshNode")
+    de_sec = "base\\worlds\\03_night_city\\_compiled\\default\\exterior_-3_-14_2_0.streamingsector"
+    ed_de, _ = first_of(de_sec, "worldInstancedDestructibleMeshNode", "instances")
+    sp_sec = "base\\worlds\\03_night_city\\_compiled\\default\\exterior_-11_1_2_1.streamingsector"
+    ed_sp, _ = first_of(sp_sec, "worldPopulationSpawnerNode")
+    n_im, n_co, n_de = len(ed_im["instances"]), len(ed_co["actors"]), len(ed_de["instances"])
+    assert all(len(a["position"]) == 3 and len(a["rotation"]) == 4 for a in ed_co["actors"]), ed_co["actors"][:2]
+    st_at = ed_st["transform"]["position"]
+    ed_removals = [
+        {"sector": ed_sec, "index": ed_im["index"], "kind": ed_im["kind"], "instances": [0, 2]},
+        {"sector": ed_sec, "index": ed_co["index"], "kind": ed_co["kind"], "actors": [1]},
+        {"sector": ed_sec, "index": ed_co["index"], "kind": ed_co["kind"], "actors": [n_co]},
+        {"sector": de_sec, "index": ed_de["index"], "kind": ed_de["kind"], "actors": [0]},
+    ]
+    ed_changes = [
+        {"sector": ed_sec, "index": ed_st["index"], "kind": ed_st["kind"], "position": [st_at[0], st_at[1], st_at[2] + 5], "scale": [2, 2, 2]},
+        {"sector": ed_sec, "index": ed_im["index"], "kind": ed_im["kind"], "instances": [{"index": 1, "position": [v + 1 for v in ed_im["instances"][1]["position"]]}]},
+        {"sector": de_sec, "index": ed_de["index"], "kind": ed_de["kind"], "instances": [{"index": 1, "orientation": [0, 0, 0.7071068, 0.7071068]}]},
+        {"sector": ed_sec, "index": ed_co["index"], "kind": ed_co["kind"], "actors": [{"index": 0, "position": [v + 0.5 for v in ed_co["actors"][0]["position"]]}]},
+        {"sector": sp_sec, "index": ed_sp["index"], "kind": ed_sp["kind"], "record": "Character.Judy", "appearance": "judy_default"},
+        {"sector": door_sec, "index": door_at, "kind": "entityNode", "position": [door_entry["transform"]["position"][0] + 2] + door_entry["transform"]["position"][1:], "orientation": [0, 0, 0.3826834, 0.9238795]},
+        {"sector": ed_sec, "index": ed_st["index"], "kind": ed_st["kind"], "appearance": "x"},
+        {"sector": ed_sec, "index": ed_co["index"] + 0, "kind": ed_co["kind"], "actors": [{"index": 2, "scale": [2, 2, 2]}]},
+        {"sector": sp_sec, "index": ed_sp["index"], "kind": ed_sp["kind"]},
+        {"sector": de_sec, "index": ed_de["index"], "kind": "worldStaticMeshNode", "position": [0, 0, 0]},
+    ]
+    eds = step("sector.build (part removals and changes)", lambda: b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Edits", "objects": []}, removals=ed_removals, changes=ed_changes))
+    assert eds["sector"] is None and eds["xl"], eds
+    by = {(r["sector"].split(chr(92))[-1], r["index"]): r for r in eds["removed"]}
+    assert by[("exterior_-37_-41_0_0.streamingsector", ed_im["index"])]["instances"] == [0, 2], eds["removed"]
+    assert by[("exterior_-37_-41_0_0.streamingsector", ed_co["index"])]["actors"] == [1], eds["removed"]
+    rwhys = [r["why"] for r in eds["refused"]]
+    assert len(rwhys) == 2 and any(f"has {n_co} actors, so there is no actor {n_co}" in w for w in rwhys) and any("has instances, not actors" in w for w in rwhys), rwhys
+    ch = {(r["sector"].split(chr(92))[-1], r["index"]): r for r in eds["changed"]}
+    assert ch[("exterior_-37_-41_0_0.streamingsector", ed_st["index"])]["what"] == ["position", "scale"], eds["changed"]
+    assert ch[("exterior_-11_1_2_1.streamingsector", ed_sp["index"])]["what"] == ["appearance", "record"], eds["changed"]
+    door_proxy = ch[("exterior_-11_9_0_1.streamingsector", 254)]
+    assert door_proxy["proxyOf"]["index"] == door_at and door_proxy["kind"] == "worldEntityProxyMeshNode", door_proxy
+    cwhys = [r["why"] for r in eds["refusedChanges"]]
+    assert len(cwhys) == 4, cwhys
+    assert any("in changes twice" in w for w in cwhys) and any("does not scale collision actors" in w for w in cwhys), cwhys
+    assert any("nothing to change" in w for w in cwhys) and any("not a worldStaticMeshNode" in w for w in cwhys), cwhys
+    exl = open(eds["xl"], encoding="utf-8").read()
+    assert f"          expectedInstances: {n_im}\n          instanceDeletions: [0, 2]\n" in exl, exl
+    assert f"          expectedActors: {n_co}\n          actorDeletions: [1]\n" in exl, exl
+    assert f"          expectedInstances: {n_im}\n          instanceMutations:\n            - index: 1\n              position: [" in exl, exl
+    assert f"          expectedActors: {n_co}\n          actorMutations:\n            - index: 0\n              position: [" in exl, exl
+    assert "          scale: [2, 2, 2]\n" in exl and "          recordID: 'Character.Judy'\n" in exl and "          appearance: 'judy_default'\n" in exl, exl
+    de_part = exl[exl.index("exterior_-3_-14_2_0"):]
+    assert f"          expectedInstances: {n_de}\n          instanceMutations:\n            - index: 1\n              position: [" in de_part and "              orientation: [0, 0, 0.7071068, 0.7071068]\n" in de_part, de_part
+    proxy_part = exl[exl.index("exterior_-11_9_0_1"):]
+    assert "        - index: 254\n          type: worldEntityProxyMeshNode\n          position: [" in proxy_part, proxy_part
+    assert f"expectedNodes: {ed_total}\n" in exl, exl
+    # A change of an entry the same bake removes whole is refused.
+    clash = b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Edits", "objects": []},
+                   removals=[{"sector": ed_sec, "index": ed_st["index"], "kind": ed_st["kind"]}], changes=ed_changes[:1])
+    assert [r["why"] for r in clash["refusedChanges"]] == [f"entry {ed_st['index']} is removed in this bake"], clash
+    print(f"   removed parts of 2 entries, changed {len(eds['changed'])} (door's proxy moved with it), refused {len(rwhys)} + {len(cwhys)}")
+
     # loc.searchLines, loc.lines and loc.newLinesFile (issue #9, for EDGEquest): spoken lines with their voice-over and length.
     found = step("loc.searchLines 'choom' (builds the index)", lambda: (lambda r: (r["total"], r["items"][0]))(b.call("loc.searchLines", query="choom", language="en-us", limit=50)))
     assert found[0] > 0, found

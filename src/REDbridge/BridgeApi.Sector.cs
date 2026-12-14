@@ -87,6 +87,10 @@ public sealed partial class BridgeApi
         public string Kind { get; set; } = "";
         public JsonElement? Hash { get; set; }
         public bool? Proxies { get; set; }
+        /// <summary>Only these copies of an instanced mesh or instanced destructible mesh go, not the entry.</summary>
+        public List<int>? Instances { get; set; }
+        /// <summary>Only these actors of a collision node go, not the entry.</summary>
+        public List<int>? Actors { get; set; }
     }
 
     /// <summary>The entity entry a removed proxy mesh stands in for.</summary>
@@ -94,20 +98,27 @@ public sealed partial class BridgeApi
 
     /// <summary>
     /// A removed entry: its sector, its index, the node it places and that node's class, its global
-    /// node id, and for a proxy mesh removed with its entity, <see cref="ProxyOf"/>.
+    /// node id, and for a proxy mesh removed with its entity, <see cref="ProxyOf"/>. When only some of
+    /// the entry's copies or actors were removed, <see cref="Instances"/> or <see cref="Actors"/> lists them.
     /// </summary>
-    public sealed record RemovedNode(string Sector, int Index, int Node, string Kind, string? Id, ProxyOwner? ProxyOf);
+    public sealed record RemovedNode(
+        string Sector,
+        int Index,
+        int Node,
+        string Kind,
+        string? Id,
+        ProxyOwner? ProxyOf,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? Instances = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? Actors = null);
 
     public sealed record RefusedRemoval(string Sector, int? Index, string Why);
 
     /// <summary>
     /// <see cref="Sector"/>, <see cref="Block"/>, their paths and <see cref="StreamingBox"/> are null
     /// when the scene has no objects (a bake of removals only); <see cref="Xl"/> is null when nothing
-    /// was written at all.
+    /// was written at all. <see cref="Changed"/> and <see cref="RefusedChanges"/> answer the changes.
     /// </summary>
-    public sealed record SectorBuildResult(string Name, string? Sector, string? Block, string? Xl, string? SectorPath, string? BlockPath, int Nodes, Bounds? StreamingBox, IReadOnlyList<string> Warnings, IReadOnlyList<RemovedNode> Removed, IReadOnlyList<RefusedRemoval> Refused);
-
-    private sealed record SectorDeletions(string Path, int ExpectedNodes, IReadOnlyList<(int Index, string Type)> Nodes);
+    public sealed record SectorBuildResult(string Name, string? Sector, string? Block, string? Xl, string? SectorPath, string? BlockPath, int Nodes, Bounds? StreamingBox, IReadOnlyList<string> Warnings, IReadOnlyList<RemovedNode> Removed, IReadOnlyList<RefusedRemoval> Refused, IReadOnlyList<ChangedNode> Changed, IReadOnlyList<RefusedRemoval> RefusedChanges);
 
     private static readonly JsonSerializerOptions SceneJson = new()
     {
@@ -161,10 +172,17 @@ public sealed partial class BridgeApi
     /// streaming box holds the entity, quest sectors only for an entity in one; the game shows a proxy
     /// while its entity is not there) are removed
     /// with it, in <c>removed</c> with <c>proxyOf</c>. A scene with removals and no objects writes only
-    /// the .xl.
+    /// the .xl. A removal with <c>instances</c> or <c>actors</c> removes only those copies of an
+    /// instanced mesh or actors of a collision node, under the node's count of them.
+    /// </para>
+    /// <para>
+    /// <paramref name="changes"/> (step 3 of the NCWE review) changes the game's own nodes in place
+    /// through ArchiveXL's node mutations: a new world place, a resource, appearance or record, and
+    /// new places for copies and actors (<see cref="SectorChange"/>), each checked as removals are. A
+    /// moved entity's proxy meshes move with it. Answered in <c>changed</c> and <c>refusedChanges</c>.
     /// </para>
     [JsonRpcMethod("sector.build")]
-    public SectorBuildResult BuildSector(string project, string? name = null, string? sceneFile = null, JsonElement? scene = null, float? margin = null, string? archive = null, string? root = null, JsonElement? removals = null)
+    public SectorBuildResult BuildSector(string project, string? name = null, string? sceneFile = null, JsonElement? scene = null, float? margin = null, string? archive = null, string? root = null, JsonElement? removals = null, JsonElement? changes = null)
     {
         using var mods = ModFiles.Open(_host, archive, root);
         var sceneText = sceneFile is not null ? File.ReadAllText(sceneFile) : scene?.GetRawText() ?? throw new ArgumentException("sceneFile or scene is required");
@@ -189,13 +207,20 @@ public sealed partial class BridgeApi
                 ? JsonSerializer.Deserialize<List<SectorRemoval>>(r.GetRawText(), SceneJson) ?? []
                 : throw new ArgumentException("removals must be a list of { sector, index, kind, hash }");
         }
+        var askedChanges = new List<SectorChange>();
+        if (changes is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } ch)
+        {
+            askedChanges = ch.ValueKind == JsonValueKind.Array
+                ? JsonSerializer.Deserialize<List<SectorChange>>(ch.GetRawText(), SceneJson) ?? []
+                : throw new ArgumentException("changes must be a list of { sector, index, kind, hash, position, orientation, scale, resource, appearance, record, instances, actors }");
+        }
         if (model.Format != 1)
         {
             errors.Add($"Scene format {model.Format} is not supported; this bridge writes format 1");
         }
-        if (model.Objects.Count == 0 && asked.Count == 0)
+        if (model.Objects.Count == 0 && asked.Count == 0 && askedChanges.Count == 0)
         {
-            errors.Add("The scene has no objects and no removals");
+            errors.Add("The scene has no objects, no removals and no changes");
         }
         var refs = new HashSet<string>(StringComparer.Ordinal);
         var collisionShapes = new Dictionary<SceneObject, List<CollisionShapeSpec>>(ReferenceEqualityComparer.Instance);
@@ -289,8 +314,13 @@ public sealed partial class BridgeApi
             throw new InvalidDataException($"The scene did not validate:\n  {string.Join("\n  ", errors)}");
         }
 
-        // Node removals in the game's own sectors (issue #18), checked before anything is written.
-        var (deletions, removed, refused) = CheckRemovals(asked, mods, warnings);
+        // Node removals and changes in the game's own sectors (issue #18, and step 3 of the NCWE
+        // review), checked before anything is written.
+        var seen = new Dictionary<string, RemovalSector>(StringComparer.OrdinalIgnoreCase);
+        var edits = new Dictionary<string, SectorEdits>(StringComparer.OrdinalIgnoreCase);
+        var (removed, refused) = CheckRemovals(asked, mods, seen, edits, warnings);
+        var (changedNodes, refusedChanges) = CheckChanges(askedChanges, mods, seen, edits, warnings);
+        var sectorEdits = edits.Values.Where(x => x.Deletions.Count + x.Mutations.Count > 0).ToList();
 
         var relFolder = Path.Combine("edgebuilder", safeName);
         var sectorPath = Path.Combine(relFolder, safeName + ".streamingsector");
@@ -435,10 +465,10 @@ public sealed partial class BridgeApi
         var xlDir = Path.Combine(projectDir, "source", "resources", "archive", "pc", "mod");
         var xlFile = Path.Combine(xlDir, safeName + ".archive.xl");
         string? xlWritten = null;
-        if (model.Objects.Count > 0 || deletions.Count > 0)
+        if (model.Objects.Count > 0 || sectorEdits.Count > 0)
         {
             Directory.CreateDirectory(xlDir);
-            File.WriteAllText(xlFile, XlFor(safeName, model.Objects.Count > 0 ? blockPath : null, deletions), new UTF8Encoding(false));
+            File.WriteAllText(xlFile, XlFor(safeName, model.Objects.Count > 0 ? blockPath : null, sectorEdits), new UTF8Encoding(false));
             xlWritten = Path.GetFullPath(xlFile);
         }
         else
@@ -448,7 +478,7 @@ public sealed partial class BridgeApi
                 File.Delete(xlFile);
                 warnings.Add($"Removed {safeName}.archive.xl, written by an earlier bake");
             }
-            warnings.Add("Nothing written: the scene has no objects and every removal was refused");
+            warnings.Add("Nothing written: the scene has no objects and every removal and change was refused");
         }
         // Before 0.12.0 the file was <name>.xl with a resource patch; left beside the new one it
         // would add the block a second time, so it goes when it is ours.
@@ -458,8 +488,8 @@ public sealed partial class BridgeApi
             File.Delete(oldXl);
             warnings.Add($"Removed {safeName}.xl, written by an earlier sector.build; {safeName}.archive.xl replaces it");
         }
-        _host.Log.Info($"sector.build {safeName}: {nodeCount} nodes, {removed.Count} removals ({refused.Count} refused) -> {xlWritten ?? "nothing"}");
-        return new SectorBuildResult(safeName, sectorFile, blockFile, xlWritten, sectorFile is null ? null : sectorPath, blockFile is null ? null : blockPath, nodeCount, streamingBox, warnings, removed, refused);
+        _host.Log.Info($"sector.build {safeName}: {nodeCount} nodes, {removed.Count} removals ({refused.Count} refused), {changedNodes.Count} changes ({refusedChanges.Count} refused) -> {xlWritten ?? "nothing"}");
+        return new SectorBuildResult(safeName, sectorFile, blockFile, xlWritten, sectorFile is null ? null : sectorPath, blockFile is null ? null : blockPath, nodeCount, streamingBox, warnings, removed, refused, changedNodes, refusedChanges);
     }
 
     private worldNode NodeFor(SceneObject o)
@@ -656,46 +686,6 @@ public sealed partial class BridgeApi
     private static bool IsOurXl(string file) =>
         File.Exists(file) && File.ReadLines(file).FirstOrDefault()?.StartsWith(XlMark, StringComparison.Ordinal) == true;
 
-    /// <summary>
-    /// The .xl: the scene's block under <c>streaming: blocks:</c>, and ArchiveXL's node deletions
-    /// per game sector under <c>streaming: sectors:</c> (issue #18).
-    /// </summary>
-    private static string XlFor(string name, string? blockPath, IReadOnlyList<SectorDeletions> sectors)
-    {
-        var sb = new StringBuilder();
-        sb.Append(XlMark).Append($" for the EDGEbuilder scene \"{name}\".\n");
-        if (blockPath is not null)
-        {
-            sb.Append("# ArchiveXL merges this streaming block into the world's, so the sector it names streams in.\n");
-        }
-        if (sectors.Count > 0)
-        {
-            sb.Append("# ArchiveXL removes the listed node-data entries from the game's sectors, only while each sector has expectedNodes entries.\n");
-        }
-        sb.Append("streaming:\n");
-        if (blockPath is not null)
-        {
-            sb.Append("  blocks:\n");
-            sb.Append($"    - {blockPath}\n");
-        }
-        if (sectors.Count > 0)
-        {
-            sb.Append("  sectors:\n");
-            foreach (var s in sectors)
-            {
-                sb.Append($"    - path: {s.Path}\n");
-                sb.Append($"      expectedNodes: {s.ExpectedNodes.ToString(CultureInfo.InvariantCulture)}\n");
-                sb.Append("      nodeDeletions:\n");
-                foreach (var (index, type) in s.Nodes)
-                {
-                    sb.Append($"        - index: {index.ToString(CultureInfo.InvariantCulture)}\n");
-                    sb.Append($"          type: {type}\n");
-                }
-            }
-        }
-        return sb.ToString();
-    }
-
     /// <summary>A sector read for removals: its node data as a list, or why it could not be read.</summary>
     private sealed class RemovalSector
     {
@@ -842,26 +832,16 @@ public sealed partial class BridgeApi
 
     /// <summary>
     /// Checks each removal against its sector (read once per sector, from the mods first, then the
-    /// game): the entry in range, the node it places of the class asked for, and the entry's global
-    /// node id when a hash is given. Then finds each removed entity's proxy meshes. Answers the
-    /// deletions to write, grouped and sorted per sector, what was removed and what was refused with why.
+    /// game): the entry in range, the node it places of the class asked for, the entry's global node
+    /// id when a hash is given, and asked parts within the node's count of them. Then finds each
+    /// removed entity's proxy meshes. Adds the deletions to <paramref name="edits"/>, and answers what
+    /// was removed and what was refused with why.
     /// </summary>
-    private (List<SectorDeletions> Deletions, List<RemovedNode> Removed, List<RefusedRemoval> Refused) CheckRemovals(List<SectorRemoval> asked, ModFiles mods, List<string> warnings)
+    private (List<RemovedNode> Removed, List<RefusedRemoval> Refused) CheckRemovals(List<SectorRemoval> asked, ModFiles mods, Dictionary<string, RemovalSector> seen, Dictionary<string, SectorEdits> edits, List<string> warnings)
     {
         var removed = new List<RemovedNode>();
         var refused = new List<RefusedRemoval>();
-        var seen = new Dictionary<string, RemovalSector>(StringComparer.OrdinalIgnoreCase);
-        var picked = new Dictionary<string, SortedDictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
         var owners = new List<(string Sector, int Index, ulong Id, float[] At, bool Quest)>();
-
-        bool Pick(string sector, int entry, string type)
-        {
-            if (!picked.TryGetValue(sector, out var set))
-            {
-                picked[sector] = set = [];
-            }
-            return set.TryAdd(entry, type);
-        }
 
         foreach (var r in asked)
         {
@@ -916,11 +896,73 @@ public sealed partial class BridgeApi
                     continue;
                 }
             }
-            if (!Pick(s.Path, index, kind))
+
+            // Only some copies or actors: ArchiveXL's instance or actor deletions, under the node's count.
+            var partList = r.Instances is { Count: > 0 } ? r.Instances : r.Actors is { Count: > 0 } ? r.Actors : null;
+            if (partList is not null)
             {
-                warnings.Add($"{s.Path}: entry {index} is in removals twice; removed once");
+                var partWord = r.Instances is { Count: > 0 } ? "instance" : "actor";
+                var parts = PartsOf((worldNode)s.Sector!.Nodes[node].GetValue()!, e);
+                var outOfRange = parts is null ? new List<int>() : partList.Where(p => p < 0 || p >= parts.Value.Count).ToList();
+                string? why = r.Instances is { Count: > 0 } && r.Actors is { Count: > 0 } ? "give instances or actors, not both"
+                    : parts is null ? $"a {kind} has no {partWord}s to remove"
+                    : parts.Value.Part != partWord ? $"a {kind} has {parts.Value.Part}s, not {partWord}s"
+                    : outOfRange.Count > 0 ? $"entry {index} has {parts.Value.Count} {partWord}s, so there is no {partWord} {outOfRange[0]}"
+                    : null;
+                if (why is not null)
+                {
+                    refused.Add(new RefusedRemoval(s.Path, index, why));
+                    continue;
+                }
+                var se = EditsFor(edits, s);
+                if (se.Deletions.TryGetValue(index, out var have))
+                {
+                    if (have.Part is null)
+                    {
+                        warnings.Add($"{s.Path}: entry {index} is removed whole, so its {partWord}s need no removal");
+                        continue;
+                    }
+                    if (have.Part != partWord)
+                    {
+                        refused.Add(new RefusedRemoval(s.Path, index, $"entry {index} has {have.Part}s removed already"));
+                        continue;
+                    }
+                    have.Parts.UnionWith(partList);
+                }
+                else
+                {
+                    se.Deletions[index] = have = new EntryDeletion { Type = kind, Part = partWord, Expected = parts!.Value.Count, Parts = [.. partList] };
+                }
+                if (have.Parts.Count == parts!.Value.Count)
+                {
+                    warnings.Add($"{s.Path}: every {partWord} of entry {index} is removed; removing the entry would do the same");
+                }
+                var listed = removed.FindIndex(x => x.Sector == s.Path && x.Index == index && x.ProxyOf is null);
+                var row = new RemovedNode(s.Path, index, node, kind, id == 0 ? null : id.ToString(CultureInfo.InvariantCulture), null,
+                    partWord == "instance" ? have.Parts.ToList() : null, partWord == "actor" ? have.Parts.ToList() : null);
+                if (listed >= 0)
+                {
+                    removed[listed] = row;
+                }
+                else
+                {
+                    removed.Add(row);
+                }
                 continue;
             }
+
+            var edit = EditsFor(edits, s);
+            if (edit.Deletions.TryGetValue(index, out var earlier))
+            {
+                if (earlier.Part is null)
+                {
+                    warnings.Add($"{s.Path}: entry {index} is in removals twice; removed once");
+                    continue;
+                }
+                warnings.Add($"{s.Path}: entry {index} is removed whole, so the removal of some of its {earlier.Part}s is dropped");
+                removed.RemoveAll(x => x.Sector == s.Path && x.Index == index && x.ProxyOf is null);
+            }
+            edit.Deletions[index] = new EntryDeletion { Type = kind };
             removed.Add(new RemovedNode(s.Path, index, node, kind, id == 0 ? null : id.ToString(CultureInfo.InvariantCulture), null));
             if (kind == nameof(worldEntityNode) && r.Proxies != false && id != 0)
             {
@@ -929,50 +971,66 @@ public sealed partial class BridgeApi
             }
         }
 
-        // An entity's proxy meshes, in the sectors whose streaming box holds the entity. Quest sectors'
-        // boxes cover the whole world (2,789 of 3,112 sectors around V's flat door), so they are
-        // searched only for an entity in a quest sector.
-        if (owners.Count > 0)
+        foreach (var (o, px) in EntityProxies(owners, mods, seen, warnings))
         {
-            if (_host.GameDir is null)
+            var ps = ReadForRemoval(px.Sector, mods, seen);
+            var se = EditsFor(edits, ps);
+            if (se.Deletions.TryGetValue(px.Entry, out var have) && have.Part is null)
             {
-                warnings.Add("The game is not loaded, so the removed entities' proxy meshes were not looked for: they may still show");
+                continue;
             }
-            else
+            se.Deletions[px.Entry] = new EntryDeletion { Type = nameof(worldEntityProxyMeshNode) };
+            removed.Add(new RemovedNode(ps.Path, px.Entry, px.Node, nameof(worldEntityProxyMeshNode), px.Id == 0 ? null : px.Id.ToString(CultureInfo.InvariantCulture), new ProxyOwner(owners[o].Sector, owners[o].Index)));
+        }
+        return (removed, refused);
+    }
+
+    /// <summary>
+    /// Entities' proxy meshes (a <c>worldEntityProxyMeshNode</c> whose <c>ownerGlobalId</c> is the
+    /// entity's id), in the sectors whose streaming box holds the entity. Quest sectors' boxes cover
+    /// the whole world (2,789 of 3,112 sectors around V's flat door), so they are searched only for an
+    /// entity in a quest sector. Answers each proxy with the index of its owner in <paramref name="owners"/>.
+    /// </summary>
+    private List<(int Owner, (string Sector, int Entry, int Node, ulong Id) Proxy)> EntityProxies(List<(string Sector, int Index, ulong Id, float[] At, bool Quest)> owners, ModFiles mods, Dictionary<string, RemovalSector> seen, List<string> warnings)
+    {
+        var found = new List<(int, (string, int, int, ulong))>();
+        if (owners.Count == 0)
+        {
+            return found;
+        }
+        if (_host.GameDir is null)
+        {
+            warnings.Add("The game is not loaded, so the entities' proxy meshes were not looked for: they may still show at the old place");
+            return found;
+        }
+        var started = DateTime.Now;
+        var sectors = AllSectors();
+        var looked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var picked = new HashSet<(string, int)>();
+        for (var k = 0; k < owners.Count; k++)
+        {
+            var o = owners[k];
+            var at = new Bounds(o.At, o.At);
+            foreach (var cand in sectors.Where(x => Meets(x.Box, at) && (o.Quest || x.Kind != "quest")))
             {
-                var started = DateTime.Now;
-                var sectors = AllSectors();
-                var looked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var o in owners)
+                looked.Add(cand.Path);
+                foreach (var px in ProxiesIn(cand.Path, mods, seen))
                 {
-                    var at = new Bounds(o.At, o.At);
-                    foreach (var cand in sectors.Where(x => Meets(x.Box, at) && (o.Quest || x.Kind != "quest")))
+                    if (px.Owner != o.Id)
                     {
-                        looked.Add(cand.Path);
-                        foreach (var px in ProxiesIn(cand.Path, mods, seen))
-                        {
-                            if (px.Owner != o.Id)
-                            {
-                                continue;
-                            }
-                            var ps = ReadForRemoval(cand.Path, mods, seen);
-                            if (Pick(ps.Path, px.Entry, nameof(worldEntityProxyMeshNode)))
-                            {
-                                removed.Add(new RemovedNode(ps.Path, px.Entry, px.Node, nameof(worldEntityProxyMeshNode), px.Id == 0 ? null : px.Id.ToString(CultureInfo.InvariantCulture), new ProxyOwner(o.Sector, o.Index)));
-                            }
-                        }
+                        continue;
+                    }
+                    var ps = ReadForRemoval(cand.Path, mods, seen);
+                    if (picked.Add((ps.Path.ToLowerInvariant(), px.Entry)))
+                    {
+                        found.Add((k, (ps.Path, px.Entry, px.Node, px.Id)));
                     }
                 }
-                SaveProxies();
-                _host.Log.Info($"sector.build: looked for proxies of {owners.Count} entities in {looked.Count} sectors in {(DateTime.Now - started).TotalSeconds:F1} s");
             }
         }
-
-        var deletions = picked
-            .Where(kv => kv.Value.Count > 0)
-            .Select(kv => new SectorDeletions(kv.Key, seen[kv.Key].Entries!.Count, kv.Value.Select(x => (x.Key, x.Value)).ToList()))
-            .ToList();
-        return (deletions, removed, refused);
+        SaveProxies();
+        _host.Log.Info($"sector.build: looked for proxies of {owners.Count} entities in {looked.Count} sectors in {(DateTime.Now - started).TotalSeconds:F1} s");
+        return found;
     }
 
     private static bool TryNodeHash(JsonElement json, out ulong hash)
