@@ -4,7 +4,8 @@
 
 Starts <publish folder>/REDbridge without --game, then: a gradient PNG imported as a texture (the
 DirectXTex shim's compression), the .xbm turned back into a PNG (its decompression) and compared,
-the project packed into an .archive (Kraken, since no game Oodle) and the archive read back.
+the project packed into an .archive (Kraken, since no game Oodle) and the archive read back, and
+window.state refused as Windows only.
 Exits non-zero on the first failure.
 """
 import json, os, shutil, struct, subprocess, sys, zlib
@@ -81,6 +82,13 @@ def main():
     names = [i["name"] for i in r["items"]]
     print("openMod:", r["files"], "file(s):", names)
     assert any(n.replace("/", "\\").endswith("smoke\\gradient01.xbm") for n in names), "the packed archive does not list the texture"
+
+    try:
+        b.call("window.state")
+        raise AssertionError("window.state answered on Linux")
+    except RuntimeError as e:
+        assert "Windows only" in str(e), str(e)
+    print("window.state: refused, Windows only")
 
     b.close()
     print("smoke check passed")

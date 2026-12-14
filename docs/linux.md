@@ -140,7 +140,7 @@ The owner asked again (2026-12-12): can REDbridge run natively on Linux, as a se
 | `project.export` of a mesh with materials | 23 files, **0 images**, 21 files named with `\` | 104 files, 79 images |
 | `sound.importWavs` | Cannot run: WolvenKit ships `opusenc.exe` and `opusdec.exe` only | Not run |
 | `keys.*` (with `--keys`) | Refused clearly: "Shared keys are kept with Windows DPAPI: set the environment variable instead". **Since 2026-12-14 the Secret Service** ([Keys](#keys-2026-12-14)) | Pass (earlier) |
-| `window.*` | Windows-only (UI Automation, Win32 windows) | n/a |
+| `window.*` | Windows-only (UI Automation, Win32 windows). Since 2026-12-14 a clear refusal, checked before `--windows` | n/a |
 
 The V's door checks failed in both builds: the game update moved entry 288 (now a `worldCookedStaticMeshNode`). The probe needs the door's new entry; not a Linux matter.
 
@@ -255,7 +255,7 @@ Not shared with the game's Proton prefix: REDnode in the game keeps its keys wit
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | **Done 2026-12-14** ([Sound import](#sound-import-2026-12-14)) | done |
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | **Done 2026-12-14**: the Secret Service through libsecret ([Keys](#keys-2026-12-14)) | done |
 | Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root; clients choose by platform | **Built 2026-12-14** on `linux-native`: the release workflow's `linux` job (Ubuntu 22.04) builds DirectXTex at pinned commits (`tools/linux/build-directxtex.sh`), publishes self-contained (.NET inside, 69 MB zipped), runs `tools/linux/build.sh`, checks the files and the shim's glibc (2.35 at most), runs `tools/linux/smoke.py` (no game) and zips. Each release attaches it once the branch is merged. First run 49347022387 (2026-12-14) passed; its zip, unpacked on the Linux laptop (Pop!_OS 22.04), passed the smoke check and the whole probe against game 2.51 (63.7 s, only the known Kraken size check soft-failing). No change for Windows clients; no client fetches it yet | done |
-| `window.*`: refuse on Linux with a clear message | REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | hours |
+| `window.*`: refuse on Linux with a clear message | **Done 2026-12-14**: all five answer "for Windows only ... Run the game in its own window", with or without `--windows` (which logs a warning off Windows); the smoke check tests it. REDcode's Game view stays Windows-only (docking another app's window is X11-only on Linux, not Wayland) | done |
 | Does the game load Kraken output? | **Yes, 2026-12-14**: a native-packed archive of natively imported textures showed in game ([above](#in-game-2026-12-14)). A natively saved sector is still untried | done for textures |
 
 About **2 weeks** left for REDbridge (estimated 2 to 4 weeks after the spike; the texture work took a day). No breaking change for Windows: the Linux version is an extra zip.

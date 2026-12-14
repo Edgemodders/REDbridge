@@ -46,13 +46,15 @@ public sealed partial class BridgeApi
 
     private void RequireWindows()
     {
+        // The platform first: on Linux, --windows would not help, and the client should hear why.
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("The window methods (REDcode's Game view) are for Windows only: they dock the game's window through Win32 and UI Automation, which " +
+                $"{(OperatingSystem.IsLinux() ? "Linux has no counterpart for (another app's window can be docked only on X11, not Wayland)" : "this system lacks")}. Run the game in its own window");
+        }
         if (!_host.WindowsEnabled)
         {
             throw new InvalidOperationException("REDbridge's window methods are off: they answer only a REDbridge started with --windows, as REDcode starts it for its Game view");
-        }
-        if (!OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException("The window methods are for Windows only");
         }
         // Rectangles in real pixels, as UI Automation gives the webview's when the process is DPI aware.
         // Per monitor (v2): with monitors at different scales, a system-aware reading flips by the

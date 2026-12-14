@@ -44,6 +44,10 @@ gameDir ??= Environment.GetEnvironmentVariable("REDBRIDGE_GAME");
 
 var host = new BridgeHost { KeysEnabled = keys, WindowsEnabled = windows };
 host.Log.Info($"REDbridge {BridgeHost.Version} starting, WolvenKit {BridgeHost.WolvenKitVersion}{(keys ? ", with the key store" : "")}{(windows ? ", with the window methods" : "")}");
+if (windows && !OperatingSystem.IsWindows())
+{
+    host.Log.Warning("--windows has no effect off Windows: the window methods answer that they are for Windows only");
+}
 
 if (gameDir is not null)
 {
