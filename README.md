@@ -102,6 +102,19 @@ An image imported over an existing `.xbm` keeps that texture's setup. A new one 
 
 A texture group name works the same way (`"TEXG_Generic_Data"`). An object, `{ "group": "TEXG_Generic_Normal", "compression": "TCM_Normalmap", "isGamma": false, "hasMipchain": true }`, sets any of `group`, `compression`, `rawFormat`, `isGamma`, `hasMipchain` and `isStreamable`; the rest come from its group. A given setup wins over the existing texture's. The result's `texture` is the setup read back from the `.xbm`. Checked by the probe against WolvenKit's reader, not yet in the game.
 
+## Mask import
+
+`project.import` of a `.masklist` (one image a line, relative to the list) writes an `.mlmask`. An `.mlmask` keeps its layers at two sizes only, the largest layer's and the smallest's, as the game's own masks do. WolvenKit's importer writes a layer at any third size wrong. So when a list has three sizes or more, REDbridge scales each layer that is neither the largest nor the smallest size up to the largest (bilinear) before the import (issue #29). The project's own images are not changed. The result's `mask` says what happened:
+
+```jsonc
+"mask": {
+  "sizes": ["64x64", "128x128", "512x512"],
+  "scaled": [{ "file": "layer_2.png", "layer": 2, "from": "128x128", "to": "512x512" }]
+}
+```
+
+`layer` is the layer's index in the `.mlmask`. That counts the white layer 0 WolvenKit adds when the first file's name does not end in `_0`. With two sizes or one, `scaled` is empty. Checked by `tools/mask-check.py` (an import read back with `project.export`), not yet in the game.
+
 ## Repository layout
 
 | Path | Contents |
@@ -112,6 +125,7 @@ A texture group name works the same way (`"TEXG_Generic_Data"`). An object, `{ "
 | `tools/probe.py` | Stdlib Python client that runs every method over the real protocol |
 | `tools/keys-check.mjs` | Checks the `keys` methods against REDnode's `keys.mjs`, in a scratch key folder with test keys |
 | `tools/window-check.mjs` | Checks the `window` methods against two Electron stand-in windows (`tools/window-stand.cjs`) |
+| `tools/mask-check.py` | Imports masks with layers of two and three sizes and reads them back (issue #29); no game files needed |
 | `tools/wolvenkit-source.mjs` | Fetches WolvenKit's source at the version the bridge uses into `external/WolvenKit`, for reading (`npm run wolvenkit:source`) |
 | `tools/dotnet.mjs` | Finds the .NET SDK for the npm scripts |
 | `tools/release-notes.mjs` | Prints a release's GitHub notes from `CHANGELOG.md` (`npm run release:notes`) |

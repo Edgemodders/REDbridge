@@ -12,6 +12,10 @@ How to keep it:
 
 ## Unreleased
 
+### Fixed
+
+- A mask with layers of three or more sizes no longer imports with a wrong layer (issue #29: https://github.com/Edgemodders/REDbridge/issues/29). An `.mlmask` keeps two sizes, the largest and the smallest, and WolvenKit's importer wrote any layer at a third size wrong. `project.import` of a `.masklist` now scales such layers up to the largest size before the import, and its answer's new `mask` lists the sizes and each layer it scaled. Two sizes or one import as before.
+
 ## 0.23.0 (2026-12-04)
 
 ### Fixed

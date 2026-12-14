@@ -391,21 +391,23 @@ def main():
     assert "blocks:" not in xl and f"  sectors:\n    - path: {sec}\n      expectedNodes: {entries}\n      nodeDeletions:\n        - index: {first}\n" in xl, xl
     print(f"   removed entries {removed_at}, refused {len(whys)}:", [w[:60] for w in whys])
 
-    # An entity's proxy mesh goes with it (EDGEbuilder's D0: V's flat door, entry 288, its proxy in exterior_-11_9_0_1, entry 254).
+    # An entity's proxy mesh goes with it (EDGEbuilder's D0: V's flat door, its proxy in exterior_-11_9_0_1, entry 254).
+    # Found by its hash: game 2.51 rebuilt the door's sector (853 entries to 895; the door moved from entry 288 to 238).
     door_sec = "base\\worlds\\03_night_city\\_compiled\\default\\exterior_-22_19_1_0.streamingsector"
     door = b.call("sector.nodes", path=door_sec)
-    door_entry = next(i for i in door["items"] if i["index"] == 288)
+    door_entry = next(i for i in door["items"] if str(i["hash"]) == "6132383399567759307")
+    door_at = door_entry["index"]
     assert door_entry["kind"] == "worldEntityNode" and door_entry["hash"], door_entry
-    with_proxy = step("sector.build (V's door, with its proxy)", lambda: b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Door", "objects": []}, removals=[{"sector": door_sec, "index": 288, "kind": "entityNode", "hash": door_entry["hash"]}]))
+    with_proxy = step("sector.build (V's door, with its proxy)", lambda: b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Door", "objects": []}, removals=[{"sector": door_sec, "index": door_at, "kind": "entityNode", "hash": door_entry["hash"]}]))
     proxies = [r for r in with_proxy["removed"] if r["proxyOf"]]
     assert any(r["sector"].endswith("exterior_-11_9_0_1.streamingsector") and r["index"] == 254 and r["kind"] == "worldEntityProxyMeshNode" for r in proxies), with_proxy["removed"]
-    assert all(r["proxyOf"]["index"] == 288 for r in proxies), proxies
+    assert all(r["proxyOf"]["index"] == door_at for r in proxies), proxies
     door_xl = open(with_proxy["xl"], encoding="utf-8").read()
     assert f"expectedNodes: {door['total']}\n" in door_xl and "        - index: 254\n          type: worldEntityProxyMeshNode\n" in door_xl, door_xl
     print(f"   {door['total']} entries; proxies:", [(r["sector"].split(chr(92))[-1], r["index"]) for r in proxies])
-    again = step("sector.build (V's door again, proxies kept)", lambda: b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Door", "objects": []}, removals=[{"sector": door_sec, "index": 288, "kind": "entityNode"}]))
+    again = step("sector.build (V's door again, proxies kept)", lambda: b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Door", "objects": []}, removals=[{"sector": door_sec, "index": door_at, "kind": "entityNode"}]))
     assert len(again["removed"]) == len(with_proxy["removed"]), again["removed"]
-    no_proxy = b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Door", "objects": []}, removals=[{"sector": door_sec, "index": 288, "kind": "entityNode", "proxies": False}])
+    no_proxy = b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Door", "objects": []}, removals=[{"sector": door_sec, "index": door_at, "kind": "entityNode", "proxies": False}])
     assert len(no_proxy["removed"]) == 1 and "worldEntityProxyMeshNode" not in open(no_proxy["xl"], encoding="utf-8").read(), no_proxy
     none_left = step("sector.build (every removal refused)", lambda: b.call("sector.build", project=rm_project, scene={"format": 1, "name": "Probe Removals", "objects": []}, removals=asked[3:]))
     assert none_left["xl"] is None and not os.path.exists(only_rm["xl"]) and any("Nothing written" in w for w in none_left["warnings"]), none_left

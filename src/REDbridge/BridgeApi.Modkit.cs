@@ -42,8 +42,8 @@ public sealed partial class BridgeApi
         // Only these clips of an .anims go into the glTF, by name; a name the set lacks is an error: bridge 0.14.0, #17.
         IReadOnlyList<string>? Animations = null);
 
-    /// <summary>Mesh is set when an import wrote a .mesh (bridge 0.9.0); Texture when an image import wrote a .xbm, as read back from it.</summary>
-    public sealed record ModkitResult(bool Ok, List<string> Written, MeshImport? Mesh = null, TextureSetup? Texture = null, EntityExport? Entity = null, AnimsImport? Anims = null);
+    /// <summary>Mesh is set when an import wrote a .mesh (bridge 0.9.0); Texture when an image import wrote a .xbm, as read back from it; Mask for a .masklist import, with any layer REDbridge scaled (issue #29).</summary>
+    public sealed record ModkitResult(bool Ok, List<string> Written, MeshImport? Mesh = null, TextureSetup? Texture = null, EntityExport? Entity = null, AnimsImport? Anims = null, MaskImport? Mask = null);
 
     /// <summary>
     /// What an entity export put in its GLB (bridge 0.13.0, #14): the appearance, the rigs joined into
@@ -670,8 +670,22 @@ public sealed partial class BridgeApi
             }
         }
 
+        // An .mlmask keeps two layer sizes only: scale the in-between ones first (issue #29).
+        var mask = ext.Equals("masklist", StringComparison.OrdinalIgnoreCase) ? PrepareMasklist(source, raw, relative) : null;
+
         var before = Snapshot(archiveDir);
-        var ok = await _host.ModTools.Import(new RedRelativePath(raw, relative), args, new DirectoryInfo(archiveDir));
+        bool ok;
+        try
+        {
+            ok = await _host.ModTools.Import(new RedRelativePath(mask?.Raw ?? raw, relative), args, new DirectoryInfo(archiveDir));
+        }
+        finally
+        {
+            if (mask?.TempDir is { } temp)
+            {
+                try { Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
         if (ok && kept is not null)
         {
             RestoreTextureFlags(existing, kept);
@@ -683,7 +697,7 @@ public sealed partial class BridgeApi
             written.Add(Path.ChangeExtension(relative, ".mesh"));
         }
         var textureSetup = ok && IsImage(ext) && written.Contains(Path.ChangeExtension(relative, ".xbm"), StringComparer.OrdinalIgnoreCase) ? ReadTextureSetup(existing) : null;
-        return new ModkitResult(ok, written, mesh, textureSetup);
+        return new ModkitResult(ok, written, mesh, textureSetup, Mask: mask?.Mask);
     }
 
     /// <summary>
