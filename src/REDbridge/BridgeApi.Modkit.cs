@@ -95,6 +95,9 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("project.export")]
     public ModkitResult Export(string file, string archiveDir, string rawDir, ExportOptions? options = null)
     {
+        file = Paths.Disk(file);
+        archiveDir = Paths.Disk(archiveDir);
+        rawDir = Paths.Disk(rawDir);
         var source = new FileInfo(file);
         if (!source.Exists)
         {
@@ -562,7 +565,8 @@ public sealed partial class BridgeApi
     /// <summary>A rig's bytes: a .rig file on disk or under archiveDir first, then a game path or hash.</summary>
     private Stream RigStream(string rig, DirectoryInfo archive)
     {
-        foreach (var path in new[] { rig, Path.Combine(archive.FullName, rig) })
+        // A rig under archiveDir is named as a game path (\ or /); a .rig on disk by its full path.
+        foreach (var path in new[] { Paths.Disk(rig), Paths.Under(archive.FullName, rig) })
         {
             if (Path.IsPathFullyQualified(path) && File.Exists(path))
             {
@@ -591,6 +595,9 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("project.import")]
     public async Task<ModkitResult> Import(string file, string rawDir, string archiveDir, bool keep = true, string? template = null, JsonElement? texture = null, string? rig = null)
     {
+        file = Paths.Disk(file);
+        rawDir = Paths.Disk(rawDir);
+        archiveDir = Paths.Disk(archiveDir);
         var source = new FileInfo(file);
         if (!source.Exists)
         {

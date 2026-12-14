@@ -46,9 +46,9 @@ public sealed partial class BridgeApi
     {
         CR2WFile cr2w;
         string name;
-        if (Path.IsPathFullyQualified(path) && File.Exists(path))
+        if (Path.IsPathFullyQualified(Paths.Disk(path)) && File.Exists(Paths.Disk(path)))
         {
-            cr2w = ReadProjectCr2w(new FileInfo(path));
+            cr2w = ReadProjectCr2w(new FileInfo(Paths.Disk(path)));
             name = path;
         }
         else

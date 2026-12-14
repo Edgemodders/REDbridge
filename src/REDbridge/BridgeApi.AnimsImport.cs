@@ -59,7 +59,7 @@ public sealed partial class BridgeApi
         else if (template is not null)
         {
             from = "template";
-            start = File.Exists(template) ? File.ReadAllBytes(template) : ExtractBytes(template);
+            start = File.Exists(Paths.Disk(template)) ? File.ReadAllBytes(Paths.Disk(template)) : ExtractBytes(template);
         }
         else if (rig is not null)
         {

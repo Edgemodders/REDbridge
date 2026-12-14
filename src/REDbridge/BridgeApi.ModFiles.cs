@@ -35,6 +35,8 @@ public sealed partial class BridgeApi
 
         public static ModFiles Open(BridgeHost host, string? archive, string? root)
         {
+            archive = Paths.Disk(archive);
+            root = Paths.Disk(root);
             WolvenKit.RED4.Archive.Archive? ar = null;
             if (!string.IsNullOrEmpty(archive))
             {
@@ -77,11 +79,12 @@ public sealed partial class BridgeApi
             }
             if (_root is not null && !isHash)
             {
-                var full = Path.GetFullPath(Path.Combine(_root, path.Replace('\\', Path.DirectorySeparatorChar)));
-                // A path with .. must not reach outside the folder.
-                if (full.StartsWith(_root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                // A path with .. must not reach outside the folder. Off Windows a file named in another case is found too.
+                var full = Path.GetFullPath(Paths.Under(_root, path));
+                if (full.StartsWith(_root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                    && Paths.FindUnder(_root, path) is { } found)
                 {
-                    return new MemoryStream(File.ReadAllBytes(full));
+                    return new MemoryStream(File.ReadAllBytes(found));
                 }
             }
             return null;

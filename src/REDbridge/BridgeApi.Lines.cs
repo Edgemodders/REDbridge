@@ -72,6 +72,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("loc.lines")]
     public IReadOnlyList<LineDetail> LocLines(IReadOnlyList<string> stringIds, string language = "en-us", string? projectDir = null)
     {
+        projectDir = Paths.Disk(projectDir);
         var game = GameLinesIndex(language);
         var voices = GameVoiceIndex(language);
         var project = projectDir is null ? [] : ProjectLineEntries(projectDir, language);
@@ -114,6 +115,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("loc.searchLines")]
     public LineSearch LocSearchLines(string query, string language = "en-us", int limit = 200, string? projectDir = null)
     {
+        projectDir = Paths.Disk(projectDir);
         var all = MergedLines(language, projectDir);
         var q = query.Trim();
         List<LineEntry> hits;
@@ -136,7 +138,7 @@ public sealed partial class BridgeApi
 
     /// <summary>The project's subtitle files for a language: those its .xl files name under <c>localization: subtitles:</c> (existing or not), then any .json under source/archive in a <c>&lt;language&gt;\subtitles</c> folder.</summary>
     [JsonRpcMethod("loc.projectLinesFiles")]
-    public IReadOnlyList<LocProjectFile> LocProjectLinesFiles(string projectDir, string language = "en-us") => ProjectLocFilesOf(projectDir, language, "subtitles");
+    public IReadOnlyList<LocProjectFile> LocProjectLinesFiles(string projectDir, string language = "en-us") => ProjectLocFilesOf(Paths.Disk(projectDir), language, "subtitles");
 
     /// <summary>
     /// Makes sure the project has a subtitle file for the language and returns it: the first existing
@@ -149,6 +151,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("loc.newLinesFile")]
     public LocNewFile LocNewLinesFile(string projectDir, string modName, string language = "en-us")
     {
+        projectDir = Paths.Disk(projectDir);
         var known = ProjectLocFilesOf(projectDir, language, "subtitles");
         if (known.FirstOrDefault(f => f.Exists) is { } existing)
         {

@@ -44,6 +44,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("archive.load")]
     public BridgeInfo Load(string gameDir)
     {
+        gameDir = Paths.Disk(gameDir);
         _host.LoadGame(gameDir);
         return Info();
     }
@@ -118,6 +119,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("archive.extract")]
     public ExtractResult Extract(string path, string outFile)
     {
+        outFile = Paths.Disk(outFile);
         var file = Find(path);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
         using var fs = File.Create(outFile);
@@ -161,6 +163,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("archive.openMod")]
     public ModArchiveInfo OpenMod(string path)
     {
+        path = Paths.Disk(path);
         if (!File.Exists(path))
         {
             throw new FileNotFoundException($"Archive not found: {path}", path);
@@ -194,6 +197,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("archive.extractFromMod")]
     public ExtractManyResult ExtractFromMod(string archivePath, IReadOnlyList<ExtractItem> items)
     {
+        archivePath = Paths.Disk(archivePath);
         if (!File.Exists(archivePath))
         {
             throw new FileNotFoundException($"Archive not found: {archivePath}", archivePath);
@@ -221,8 +225,9 @@ public sealed partial class BridgeApi
                 }
                 try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(item.OutFile))!);
-                    using var fs = File.Create(item.OutFile);
+                    var outFile = Paths.Disk(item.OutFile);
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
+                    using var fs = File.Create(outFile);
                     file.Extract(fs);
                     bytes += fs.Length;
                     count++;
@@ -252,6 +257,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("cr2w.toJson")]
     public JsonResult ToJson(string path, string? outFile = null)
     {
+        outFile = Paths.Disk(outFile);
         var file = Find(path);
         var cr2w = ReadCr2w(file);
         var json = RedJsonSerializer.Serialize(new RedFileDto(cr2w));
@@ -268,6 +274,8 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("cr2w.fileToJson")]
     public JsonResult FileToJson(string file, string? outFile = null)
     {
+        file = Paths.Disk(file);
+        outFile = Paths.Disk(outFile);
         using var fs = File.OpenRead(file);
         var cr2w = _host.Parser.ReadRed4File(fs) ?? throw new InvalidDataException($"'{file}' is not a CR2W file");
         var json = RedJsonSerializer.Serialize(new RedFileDto(cr2w));
@@ -284,6 +292,8 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("cr2w.fromJson")]
     public ExtractResult FromJson(string outFile, string? json = null, string? jsonFile = null)
     {
+        outFile = Paths.Disk(outFile);
+        jsonFile = Paths.Disk(jsonFile);
         json ??= jsonFile is not null ? File.ReadAllText(jsonFile) : throw new ArgumentException("json or jsonFile is required");
         var dto = RedJsonSerializer.Deserialize<RedFileDto>(json) ?? throw new InvalidDataException("JSON is not a WolvenKit file");
         var cr2w = dto.Data ?? throw new InvalidDataException("JSON has no Data");
@@ -299,6 +309,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("texture.toPng")]
     public ExtractResult ToPng(string path, string outFile)
     {
+        outFile = Paths.Disk(outFile);
         var file = Find(path);
         return SavePng(ReadCr2w(file), outFile);
     }
@@ -307,6 +318,8 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("texture.fileToPng")]
     public ExtractResult FileToPng(string file, string outFile)
     {
+        file = Paths.Disk(file);
+        outFile = Paths.Disk(outFile);
         using var fs = File.OpenRead(file);
         var cr2w = _host.Parser.ReadRed4File(fs) ?? throw new InvalidDataException($"'{file}' is not a CR2W file");
         return SavePng(cr2w, outFile);
@@ -320,6 +333,8 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("texture.imageToPng")]
     public ExtractResult ImageToPng(string file, string outFile)
     {
+        file = Paths.Disk(file);
+        outFile = Paths.Disk(outFile);
         if (!File.Exists(file))
         {
             throw new FileNotFoundException($"File not found: {file}", file);
@@ -360,6 +375,8 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("project.pack")]
     public PackResult Pack(string dir, string outDir, string modName)
     {
+        dir = Paths.Disk(dir);
+        outDir = Paths.Disk(outDir);
         var input = new DirectoryInfo(dir);
         if (!input.Exists)
         {

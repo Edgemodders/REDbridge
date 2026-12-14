@@ -159,6 +159,8 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("sector.build")]
     public SectorBuildResult BuildSector(string project, string? name = null, string? sceneFile = null, JsonElement? scene = null, float? margin = null, string? archive = null, string? root = null, JsonElement? removals = null)
     {
+        project = Paths.Disk(project);
+        sceneFile = Paths.Disk(sceneFile);
         using var mods = ModFiles.Open(_host, archive, root);
         var sceneText = sceneFile is not null ? File.ReadAllText(sceneFile) : scene?.GetRawText() ?? throw new ArgumentException("sceneFile or scene is required");
         var model = JsonSerializer.Deserialize<Scene>(sceneText, SceneJson) ?? throw new InvalidDataException("The scene is not JSON");
@@ -352,15 +354,15 @@ public sealed partial class BridgeApi
             });
             block.Index = new worldStreamingBlockIndex { Oup = Enums.worldStreamingDataGroup.Base };
 
-            sectorFile = WriteCr2w(Path.Combine(archiveDir, sectorPath.Replace('\\', Path.DirectorySeparatorChar)), sector);
-            blockFile = WriteCr2w(Path.Combine(archiveDir, blockPath.Replace('\\', Path.DirectorySeparatorChar)), block);
+            sectorFile = WriteCr2w(Paths.Under(archiveDir, sectorPath), sector);
+            blockFile = WriteCr2w(Paths.Under(archiveDir, blockPath), block);
         }
         else
         {
             // A bake of removals only: an earlier bake's sector and block would be packed for nothing.
             foreach (var stale in new[] { sectorPath, blockPath })
             {
-                var file = Path.Combine(archiveDir, stale.Replace('\\', Path.DirectorySeparatorChar));
+                var file = Paths.Under(archiveDir, stale);
                 if (File.Exists(file))
                 {
                     File.Delete(file);

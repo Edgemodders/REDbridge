@@ -54,6 +54,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("cr2w.open")]
     public DocumentInfo Open(string? file = null, string? path = null)
     {
+        file = Paths.Disk(file);
         CR2WFile cr2w;
         var doc = new OpenDocument { Id = $"d{++_nextDocument}", File = null!, Type = "" };
         if (file is not null)
@@ -92,6 +93,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("cr2w.save")]
     public ExtractResult Save(string doc, string? outFile = null)
     {
+        outFile = Paths.Disk(outFile);
         var open = Require(doc);
         var target = outFile ?? (open.ReadOnly ? throw new InvalidOperationException("This document was opened from the archives; pass outFile to save a copy.") : open.Path!);
         target = System.IO.Path.GetFullPath(target);

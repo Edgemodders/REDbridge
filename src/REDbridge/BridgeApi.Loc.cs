@@ -62,6 +62,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("loc.search")]
     public LocSearch LocSearchMethod(string query, string language = "en-us", int limit = 200, string? projectDir = null)
     {
+        projectDir = Paths.Disk(projectDir);
         var all = Merged(language, projectDir);
         var q = query.Trim();
         List<LocEntry> hits;
@@ -88,6 +89,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("loc.get")]
     public IReadOnlyDictionary<string, LocEntry?> LocGet(IReadOnlyList<string> keys, string language = "en-us", string? projectDir = null)
     {
+        projectDir = Paths.Disk(projectDir);
         var game = GameIndex(language);
         var project = projectDir is null ? [] : ProjectEntries(projectDir, language);
         var result = new Dictionary<string, LocEntry?>();
@@ -116,7 +118,7 @@ public sealed partial class BridgeApi
 
     /// <summary>The project's onscreens files for a language: those its .xl files name (existing or not), then any .json under source/archive in an onscreens folder below the language's, as the game keeps them.</summary>
     [JsonRpcMethod("loc.projectFiles")]
-    public IReadOnlyList<LocProjectFile> LocProjectFiles(string projectDir, string language = "en-us") => ProjectLocFilesOf(projectDir, language);
+    public IReadOnlyList<LocProjectFile> LocProjectFiles(string projectDir, string language = "en-us") => ProjectLocFilesOf(Paths.Disk(projectDir), language);
 
     /// <summary>
     /// Makes sure the project has an onscreens file for the language and returns it: the first
@@ -128,6 +130,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("loc.newFile")]
     public LocNewFile LocNewFileMethod(string projectDir, string modName, string language = "en-us")
     {
+        projectDir = Paths.Disk(projectDir);
         var known = ProjectLocFilesOf(projectDir, language);
         if (known.FirstOrDefault(f => f.Exists) is { } existing)
         {
@@ -176,7 +179,7 @@ public sealed partial class BridgeApi
             {
                 foreach (var p in XlLocFiles(File.ReadAllText(xl), kind, language))
                 {
-                    var full = Path.GetFullPath(Path.Combine(archive, p.Replace('/', '\\').Replace('\\', Path.DirectorySeparatorChar)));
+                    var full = Path.GetFullPath(Paths.Under(archive, p));
                     files.Add(new LocProjectFile(Path.GetRelativePath(projectDir, full), File.Exists(full), Path.GetRelativePath(projectDir, xl)));
                 }
             }

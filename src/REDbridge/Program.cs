@@ -27,7 +27,7 @@ for (var i = 0; i < args.Length; i++)
     switch (args[i])
     {
     case "--game" when i + 1 < args.Length:
-        gameDir = args[++i];
+        gameDir = Paths.Disk(args[++i]);
         break;
     case "--keys":
         keys = true;

@@ -87,6 +87,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("sector.find")]
     public SectorList FindSectors(Bounds? box = null, IReadOnlyList<string>? kinds = null, IReadOnlyList<int>? levels = null, bool variants = false, IReadOnlyList<string>? sources = null, string? project = null)
     {
+        project = Paths.Disk(project);
         RequireGame();
         var from = new HashSet<string>(sources is { Count: > 0 } ? sources : ["game"], StringComparer.OrdinalIgnoreCase);
         foreach (var src in from)

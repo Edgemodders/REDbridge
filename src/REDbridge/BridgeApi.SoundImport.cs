@@ -32,6 +32,7 @@ public sealed partial class BridgeApi
     [JsonRpcMethod("sound.importWavs")]
     public SoundImportResult ImportWavs(IReadOnlyList<string> wavFiles, string archiveDir)
     {
+        archiveDir = Paths.Disk(archiveDir);
         RequireGame();
         var tools = Path.Combine(AppContext.BaseDirectory, "opus-tools");
         if (!File.Exists(Path.Combine(tools, "opusenc.exe")) || !File.Exists(Path.Combine(tools, "opusdec.exe")))
@@ -52,7 +53,7 @@ public sealed partial class BridgeApi
         var work = Directory.CreateTempSubdirectory("redbridge-wav-");
         try
         {
-            foreach (var wav in wavFiles)
+            foreach (var wav in wavFiles.Select(Paths.Disk))
             {
                 if (!uint.TryParse(Path.GetFileNameWithoutExtension(wav), out var hash))
                 {

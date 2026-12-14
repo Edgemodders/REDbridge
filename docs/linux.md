@@ -146,7 +146,15 @@ The V's door checks failed in both builds: the game update moved entry 288 (now 
 
 ### Paths
 
-Depot paths (`base\...`) and disk paths are mixed through `Path.Combine` in places, which on Linux joins with `/`. Found: `sector.build`'s sector and block paths (they go into the block and the `.xl` the game reads), the stale-bake removal, and `ModFiles.Read` (a `root` folder lookup, and its `\` prefix check). About 85 path calls in 15 files to audit; most are disk paths and fine. One helper for depot-to-disk paths covers it. Clients send Windows habits too: the probe joined `\` into disk paths, which on Linux makes file names containing `\`. A Linux build could take `\` in a disk path as a separator (a `\` in a Linux file name is never wanted here). Depot paths are case-insensitive and Linux files are not: a loose file named in a different case than its reference is not found (unverified in practice).
+Depot paths (`base\...`) and disk paths were mixed through `Path.Combine` in places, which on Linux joins with `/`. **Audited on 2026-12-14** (`linux-native`): every path call in the 25 source files (139 lines). `Paths.cs` holds the rules:
+
+| Helper | What | Used by |
+|---|---|---|
+| `Paths.Disk` | A disk path from a client; off Windows `\` is taken as a separator (a `\` in a Linux file name is never wanted here). No change on Windows | Every method parameter that names a file or folder: `--game`, `archive.load`, `extract`/`extractMany`/`extractFromMod` outputs, `openMod`, `cr2w.*` files, `texture.*`, `project.pack`/`import`/`export`, `sound.importWavs`, `sector.build`/`find`, every `loc.*` `projectDir`, `archive`/`root` (mesh, sector), the disk branch of `anims.sync`'s `path`, an `.anims` import's `template` and `rig` |
+| `Paths.Under` | A depot path as a file under a folder | `sector.build`'s sector, block and stale-bake files, `root` lookups, a project's `.xl` localization files, a `rig` under `archiveDir` |
+| `Paths.FindUnder` | The same, finding a file whose name differs only in case off Windows (depot paths ignore case, Linux file names do not) | `root` lookups (mesh.info, sector.build, sector.nodes) |
+
+Left as they are, checked: depot paths built with `\` (sector, loc and subtitle `.xl` entries), hashes taken after `/` becomes `\`, and WolvenKit's backslash file names, which `LinuxFixups` moves (textures, above). Relative disk paths the bridge answers (`project.import`'s and `export`'s files, `loc.*`'s `file` and `xl`, a mod `.xl`'s name in `sector.find`) use the system's separator, `/` on Linux. A client must not take them as depot paths. Checked natively: a `\`-joined `outFile` for `archive.extract` and `texture.toPng`, and `mesh.info` on a loose `Redbridge_Probe/Crate_Copy.mesh` asked for as `redbridge_probe\crate_copy.mesh`. The whole probe passed natively (only the Kraken size check soft-failing) and with the Windows build under Wine (all pass).
 
 ### Textures: a replacement for DirectXTexNet's implementation
 
@@ -214,7 +222,7 @@ So the native texture path (decode, import with DirectXTex on the CPU, pack with
 | Textures: image reading, import, WolvenKit's guard, the comparison | **Done 2026-12-12** (above) | done |
 | Textures: CI building `libdxtshim.so` | **Done 2026-12-14**: the release workflow's `linux` job (below) | done |
 | Textures: the small gaps left (JPEG EXIF sRGB, 16-bit PNG, TIFF writing) | | 1 to 2 days |
-| Paths: the depot/disk helper, the audit, `\` from clients | The three found are fixed; the rest of the audit is left | 2 days |
+| Paths: the depot/disk helper, the audit, `\` from clients | **Done 2026-12-14** (`Paths.cs`, [Paths](#paths)) | done |
 | Sound import: Linux `opusenc`/`opusdec` (opus-tools, BSD), shipped or from the system | | 1 day |
 | Keys: a Linux backend (Secret Service through `secret-tool`/libsecret, or a file the user owns) readable by the other tools' Linux key code | | 2 to 3 days |
 | Release: a `REDbridge-<version>-linux-x64.zip` with `REDbridge` at its root; clients choose by platform | **Built 2026-12-14** on `linux-native`: the release workflow's `linux` job (Ubuntu 22.04) builds DirectXTex at pinned commits (`tools/linux/build-directxtex.sh`), publishes self-contained (.NET inside, 69 MB zipped), runs `tools/linux/build.sh`, checks the files and the shim's glibc (2.35 at most), runs `tools/linux/smoke.py` (no game) and zips. Each release attaches it once the branch is merged. First run 49347022387 (2026-12-14) passed; its zip, unpacked on the Linux laptop (Pop!_OS 22.04), passed the smoke check and the whole probe against game 2.51 (63.7 s, only the known Kraken size check soft-failing). No change for Windows clients; no client fetches it yet | done |
@@ -269,7 +277,7 @@ Effort figures are rough estimates.
 ### L1: a Linux build without textures (1 to 2 days)
 
 - Add a `linux-x64` zip to the release workflow. Keep the `*-win-x64.zip` name and `REDbridge.exe` as they are, since every client looks for them.
-- Fix the backslash file names. WolvenKit builds them from depot paths, and `FileEntry` converts separators only on macOS. Fix in the bridge, or upstream.
+- ~~Fix the backslash file names~~: done in the bridge (`LinuxFixups`, 2026-12-12; the path audit, 2026-12-14).
 - Use Linux `opus-tools` for `sound.importWavs`. `BridgeApi.SoundImport.cs` names the `.exe` files. Find them on the system or ship them.
 - Make texture calls fail with a clear message rather than a type initializer error.
 - Verify the origin and license of `libkraken.so` before shipping it (open in [dev setup](dev-setup.html)).
