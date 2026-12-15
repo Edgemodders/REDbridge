@@ -61,6 +61,15 @@ public sealed partial class BridgeApi
         light.AutoHideDistance = LightAutoHide(p);
         light.ClampAttenuation = Prop(p, "clampAttenuation", true);
         light.EnableLocalShadows = Prop(p, "shadows", false);
+        // Every channel and the world, the most common set on game 2.51's point lights that light the
+        // world (WolvenKit's default, no channel, is what the light of the first in-game test had, and
+        // it was not seen; that this is why is unverified until the retest).
+        Enums.rendLightChannel channels = 0;
+        foreach (var name in new[] { "LC_Channel1", "LC_Channel2", "LC_Channel3", "LC_Channel4", "LC_Channel5", "LC_Channel6", "LC_Channel7", "LC_Channel8", "LC_ChannelWorld" })
+        {
+            channels |= Enum.Parse<Enums.rendLightChannel>(name);
+        }
+        light.LightChannel = channels;
     }
 
     /// <summary>A particle system, an effect, a projected decal or an occluder; null for any other kind.</summary>

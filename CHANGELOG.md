@@ -21,7 +21,7 @@ How to keep it:
 
 ### Changed
 
-- A baked light now hides at 9 times its radius (15 to 400 m) and streams in 5 m beyond that, as most of the game's 2.51 lights do. Before, it took WolvenKit's default hide distance of 5 m and streamed in at 40 m. `autoHide` sets the distance. New light props: `autoHide`, `shadows` (false) and `clampAttenuation` (true, as most of the game's lights have).
+- A baked light now hides at 9 times its radius (15 to 400 m) and streams in 5 m beyond that, as most of the game's 2.51 lights do. Before, it took WolvenKit's default hide distance of 5 m and streamed in at 40 m. `autoHide` sets the distance. New light props: `autoHide`, `shadows` (false) and `clampAttenuation` (true, as most of the game's lights have). A baked light now lights every light channel and the world, the most common set on the game's own point lights that light the world; before, it lit none, and the first in-game test did not see it (that this was the cause is unverified until the retest).
 
 ## 0.24.0 (2026-12-14)
 
