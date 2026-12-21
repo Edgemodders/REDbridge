@@ -14,6 +14,9 @@ import sys
 import time
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from safe_dirs import fresh_dir  # noqa: E402  (empties only folders these tools made)
+
 
 def write_png(path, size=256):
     """A plain RGBA PNG with a gradient, for the import checks."""
@@ -454,8 +457,7 @@ def main():
 
     # sector.build removals (issue #18, for EDGEbuilder's doors): ArchiveXL node deletions in the .xl, checked against the sector.
     rm_project = os.path.join(out, "removal-project")
-    shutil.rmtree(rm_project, ignore_errors=True)
-    os.makedirs(rm_project)
+    fresh_dir(rm_project)
     # ArchiveXL deletes node-data entries: a removal names sector.nodes' index, and expectedNodes is the entry count.
     with_hash = next((i for i in items if i["hash"] and i["kind"] != "worldEntityNode"), None)
     assert with_hash, "no node with a global id in the busiest sector"
@@ -611,8 +613,7 @@ def main():
             frm["instance"] = 0
         copy_objs.append({"id": f"copy{n}", "kind": "copy", "from": frm, "transform": {"position": [3.0 * n, 0, 0], "rotation": [0, 0, 0, 1], "scale": src["transform"]["scale"]}})
     copy_project = os.path.join(out, "copy-project")
-    shutil.rmtree(copy_project, ignore_errors=True)
-    os.makedirs(copy_project)
+    fresh_dir(copy_project)
     cp = step("sector.build (copies of 7 kinds of game entry)", lambda: b.call("sector.build", project=copy_project, scene={"format": 1, "name": "Probe Copies", "objects": copy_objs}))
     assert cp["nodes"] == len(copy_objs) and any("instance data" in w for w in cp["warnings"]), cp
     back = b.call("sector.nodes", path=cp["sectorPath"], root=os.path.join(copy_project, "source", "archive"))
@@ -653,7 +654,7 @@ def main():
     assert voiced, "no line came back with a voice and a length"
     print(f"   {len(voiced)} of {len(ids)} voiced; first:", {k: voiced[0][k] for k in ("stringId", "male", "file", "index", "voice", "length", "otherVoices")})
     lines_project = os.path.join(out, "lines-project")
-    shutil.rmtree(lines_project, ignore_errors=True)
+    fresh_dir(lines_project)
     os.makedirs(os.path.join(lines_project, "source", "resources"))
     with open(os.path.join(lines_project, "source", "resources", "probe.archive.xl"), "w", encoding="utf-8", newline="\n") as f:
         f.write("# kept as it is\nlocalization:\n  onscreens:\n    en-us: probe\\localization\\en-us.json\n")
@@ -676,7 +677,7 @@ def main():
 
     # project.import with a texture setup (issue #8, for EDGEmat): a new .xbm per preset, an object, and the plain default.
     tex_project = os.path.join(out, "texture-project")
-    shutil.rmtree(tex_project, ignore_errors=True)
+    fresh_dir(tex_project)  # empties it in the long-path form: #31's files are past 260 characters
     raw, arc = os.path.join(tex_project, "source", "raw"), os.path.join(tex_project, "source", "archive")
     expected = {
         "color": ("TEXG_Generic_Color", "TCM_QualityColor", True),
@@ -705,10 +706,22 @@ def main():
         raise AssertionError("an unknown preset was accepted")
     except RuntimeError as e:
         print("   unknown preset refused:", str(e).splitlines()[0][:90], "...")
+    # A picture whose whole path is 260 characters or more (issue #31): it read as "invalid data" before.
+    deep = os.path.join(os.path.abspath(raw), "probe", *["long_folder_" + "x" * 28] * 6)
+    long_png = os.path.join(deep, "deep_layer01.png")
+    assert len(long_png) >= 260, len(long_png)
+    os.makedirs("\\\\?\\" + deep, exist_ok=True)
+    write_png("\\\\?\\" + long_png)
+    with open("\\\\?\\" + os.path.join(deep, "deep_mask.masklist"), "w", encoding="utf-8", newline="") as f:
+        f.write("deep_layer01.png\n")
+    r = step(f"project.import, a picture at {len(long_png)} characters", lambda: b.call("project.import", file=long_png, rawDir=raw, archiveDir=arc))
+    assert r["ok"] and any(w.endswith("deep_layer01.xbm") for w in r["written"]), r
+    r = step("project.import, a .masklist whose layer is past 260 characters", lambda: b.call("project.import", file=os.path.join(deep, "deep_mask.masklist"), rawDir=raw, archiveDir=arc))
+    assert r["ok"] and any(w.endswith("deep_mask.mlmask") for w in r["written"]), r
 
     # project.export for animation (issue #14, REDcode's A2): a mesh on its rig, an entity in one appearance, root motion.
     anim_project = os.path.join(out, "anim-project")
-    shutil.rmtree(anim_project, ignore_errors=True)
+    fresh_dir(anim_project)
     raw, arc = os.path.join(anim_project, "source", "raw"), os.path.join(anim_project, "source", "archive")
     body = r"base\characters\common\base_bodies\man_average\t0_000_ma_base__full.mesh"
     deform = r"base\characters\base_entities\man_base\deformations_rigs\man_base_deformations.rig"

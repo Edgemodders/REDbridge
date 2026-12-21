@@ -14,9 +14,11 @@ No game files are read. Exit 0 when every check passes.
 """
 import glob, hashlib, json, os, shutil, struct, subprocess, sys, tempfile, threading, zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from safe_dirs import fresh_dir  # noqa: E402
+
 exe, out = sys.argv[1], sys.argv[2]
-shutil.rmtree(out, ignore_errors=True)
-os.makedirs(out)
+fresh_dir(out)  # refuses any folder these tools did not make (2026-12-20: the game folder was given here)
 p = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                      stderr=open(os.path.join(out, "bridge.log"), "w", encoding="utf-8"))
 n = 0

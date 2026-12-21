@@ -6,13 +6,13 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { freshDir, removeOwnDir } from './safe-dirs.mjs';
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
 
 const exe = process.argv[2];
 const dir = join(tmpdir(), `redbridge-keys-check-${process.pid}`);
-rmSync(dir, { recursive: true, force: true });
-mkdirSync(dir, { recursive: true });
+freshDir(dir);
 process.env.EDGEMODDERS_KEYS_DIR = dir;
 for (const v of ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'TRIPO_API_KEY', 'MY_TOOL_API_KEY']) delete process.env[v];
 const keys = await import(pathToFileURL(process.env.REDNODE_KEYS_MJS || resolve(import.meta.dirname, '..', '..', 'REDnode', 'tools', 'keys', 'keys.mjs')).href);
@@ -139,6 +139,6 @@ ok(log.includes('Keys: gemini set') && log.includes('Keys: gemini removed'), 'th
   ok(i.source === 'env' && i.last4 === envKey.slice(-4), 'keys.info says env');
   await e.close();
 }
-rmSync(dir, { recursive: true, force: true });
+removeOwnDir(dir);
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);
