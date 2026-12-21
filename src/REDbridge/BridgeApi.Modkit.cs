@@ -677,7 +677,13 @@ public sealed partial class BridgeApi
         bool ok;
         try
         {
-            ok = await _host.ModTools.Import(new RedRelativePath(mask?.Raw ?? raw, relative), args, new DirectoryInfo(archiveDir));
+            // A picture whose whole path is 260 characters or more is opened through its long-path form (#31).
+            var importRaw = mask?.Raw ?? raw;
+            if ((IsImage(ext) || mask is not null) && LongestImagePath(importRaw, relative, mask is not null) >= MaxShortPath)
+            {
+                importRaw = new DirectoryInfo(LongPathForm(importRaw.FullName, true));
+            }
+            ok = await _host.ModTools.Import(new RedRelativePath(importRaw, relative), args, new DirectoryInfo(archiveDir));
         }
         finally
         {
@@ -858,6 +864,43 @@ public sealed partial class BridgeApi
     }
 
     private static bool IsImage(string ext) => ext.ToLowerInvariant() is "png" or "tga" or "dds" or "bmp" or "jpg" or "tiff";
+
+    /// <summary>
+    /// The first whole-path length Windows' short form cannot open. WolvenKit's image reader opens a picture
+    /// through native code that stops there, and said the picture had "invalid data" (#31, measured: 259
+    /// characters open, 260 do not).
+    /// </summary>
+    private const int MaxShortPath = 260;
+
+    /// <summary>
+    /// A path in Windows' long-path form (<c>\\?\C:\...</c>, <c>\\?\UNC\server\...</c>), which native readers
+    /// open at any length, when it is long (or always with <paramref name="always"/>); otherwise the full path.
+    /// </summary>
+    internal static string LongPathForm(string path, bool always = false)
+    {
+        var full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal) || (!always && full.Length < MaxShortPath))
+        {
+            return full;
+        }
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+    }
+
+    /// <summary>The longest picture path an import opens: the file, or for a .masklist each layer it lists.</summary>
+    private static int LongestImagePath(DirectoryInfo raw, string relative, bool masklist)
+    {
+        var file = Path.Combine(raw.FullName, relative);
+        var longest = file.Length;
+        if (masklist && File.Exists(file))
+        {
+            var dir = Path.GetDirectoryName(file)!;
+            foreach (var line in File.ReadAllLines(file).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')))
+            {
+                longest = Math.Max(longest, Path.GetFullPath(Path.Combine(dir, line)).Length);
+            }
+        }
+        return longest;
+    }
 
     private static EUncookExtension ParseExtension(string value) =>
         Enum.TryParse<EUncookExtension>(value.TrimStart('.'), true, out var e)

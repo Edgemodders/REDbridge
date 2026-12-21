@@ -101,7 +101,7 @@ public sealed partial class BridgeApi
     /// <summary>A layer as WolvenKit's importer reads it: any image RedImage loads, made one 8-bit channel.</summary>
     private static (uint W, uint H, byte[] Pixels) ReadMaskLayer(string path)
     {
-        using var image = RedImage.LoadFromFile(path) ?? throw new InvalidDataException($"WolvenKit cannot read {Path.GetFileName(path)} as an image");
+        using var image = RedImage.LoadFromFile(LongPathForm(path)) ?? throw new InvalidDataException($"WolvenKit cannot read {Path.GetFileName(path)} as an image");
         if (image.Metadata.Format != WolvenKit.Common.DDS.DXGI_FORMAT.DXGI_FORMAT_R8_UNORM)
         {
             image.Convert(WolvenKit.Common.DDS.DXGI_FORMAT.DXGI_FORMAT_R8_UNORM);

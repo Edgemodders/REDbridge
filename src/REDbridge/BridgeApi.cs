@@ -324,7 +324,7 @@ public sealed partial class BridgeApi
         {
             throw new FileNotFoundException($"File not found: {file}", file);
         }
-        using var image = RedImage.LoadFromFile(file) ?? throw new InvalidDataException($"WolvenKit cannot read {Path.GetFileName(file)} as an image");
+        using var image = RedImage.LoadFromFile(LongPathForm(file)) ?? throw new InvalidDataException($"WolvenKit cannot read {Path.GetFileName(file)} as an image");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
         image.SaveToPNG(outFile);
         return new ExtractResult(Path.GetFullPath(outFile), new FileInfo(outFile).Length);
