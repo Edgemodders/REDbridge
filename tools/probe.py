@@ -105,6 +105,15 @@ def main():
     step("hash.fnv1a64", lambda: b.call("hash.fnv1a64", value="base\\characters"))
     step("sound.events", lambda: (lambda r: (r["count"], r["events"][0]))(b.call("sound.events")))
     print("   ui_menu_value_up hashes to 2913248083:", any(e["name"] == "ui_menu_value_up" and e["hash"] == 2913248083 for e in b.call("sound.events")["events"]))
+    banks = step("sound.banks (reads every bank)", lambda: (lambda r: (r["count"], r["objects"]))(b.call("sound.banks")))
+    assert banks[0] > 0 and banks[1] > 0, "sound.banks found no banks or objects"
+    graph = step("sound.graph ui_menu_value_up", lambda: b.call("sound.graph", events=["ui_menu_value_up", 2913248083, "no_such_event"]))
+    assert graph["eventCount"] == 2 and graph["events"][0]["id"] == graph["events"][1]["id"] == 2913248083, "an event by name and by id should be the same"
+    assert graph["events"][0]["media"] and graph["unknown"] == ["no_such_event"], "ui_menu_value_up should reach media, and an unknown name be listed"
+    switches = step("sound.bankObjects sfx_container switch containers", lambda: b.call("sound.bankObjects", bank="sfx_container", types=[6]))
+    read = [o for o in switches["objects"] if o.get("switch", {}).get("cases")]
+    print(f"   {len(read)} of {switches['count']} switch containers with their cases read; layout failures: {sum(1 for o in switches['objects'] if o.get('note', '').startswith('Could not'))}")
+    assert read and not any(o.get("note", "").startswith("Could not") for o in switches["objects"]), "switch containers should read"
     step("tweakdb.names (offset bits ignored)", lambda: b.call("tweakdb.names", ids=["0xABCDEF0BF5E188EC"]))
     step("tweakdb.types (loads TweakDB)", lambda: (lambda r: (r["file"], r["records"], r["types"][0]))(b.call("tweakdb.types")))
     step("tweakdb.flat Items.money.quality", lambda: b.call("tweakdb.flat", path="Items.money.quality")["value"])

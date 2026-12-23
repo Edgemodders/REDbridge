@@ -12,6 +12,10 @@ How to keep it:
 
 ## Unreleased
 
+### New
+
+- `sound.banks`, `sound.graph` and `sound.bankObjects` read the game's Wwise sound banks (issue #33: https://github.com/Edgemodders/REDbridge/issues/33, for EDGEwave). `sound.graph` resolves events across banks: each event's actions, every media id its play actions reach, and the containers and sounds between them, with the switch or state group a switch container follows and the children each value plays, the game parameter and curves of a blend container's layers, and each sound's media id and whether it is streamed. `sound.bankObjects` lists one bank's objects as plain records. Read only, from the game's archives when asked. Details in the README's Sound banks. Checked against game 2.51's 204 banks: for 17,625 events the sounds reached match the game's own `sfx_container.opusinfo` exactly.
+
 ## 0.25.0 (2026-12-22)
 
 ### New

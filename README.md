@@ -201,6 +201,28 @@ A copy streams in at its original's distance unless the object gives `streaming`
 
 The answer's `changed` and `refusedChanges` list them as `removed` and `refused` list removals. Shape by shape removal inside a collision actor is not offered: ArchiveXL cannot apply it on the current game. ArchiveXL's proxy counts (`nbNodesUnderProxyDiff`) are not written: since ArchiveXL 1.25 a removed node is hidden in place and still counted, so a proxy needs no change. Checked by the probe against game 2.51's sectors, as ArchiveXL's own source reads the file. Seen in the game on 2.51 on 2026-12-22 (EDGEbuilder's R0): removals of single copies, of single collision actors and of whole entries, each applied by ArchiveXL with no warning. Moves, scales and new resources, appearances and records are not yet tried in the game.
 
+## Sound banks
+
+The game's sound events live in Wwise sound banks (`.bnk`, 204 of them on 2.51). Three methods read them, read only, from the game's archives when asked (issue #33, for EDGEwave's audio search). Ids stay Wwise ids; an event is named where `sound.events` knows its name.
+
+| Method | Answers |
+|---|---|
+| `sound.banks` | Each bank's path, archive, size, Wwise id, version, chunks, media kept inside it, and its objects counted by kind |
+| `sound.graph { events?, outFile? }` | Events resolved across banks. Each event: its actions (`kind`, `name` for play, stop, set state and set switch, `target`, and a set action's `group` and `value`), every `media` id its play actions reach whatever the switches say, and `missing` for ids no bank defines. `nodes`: every container and sound between them, with the banks that define it, its parent and children, a sound's `media` (the opuspak entry or `.wem`, `stream`: `bank`, `prefetch` or `streamed`), a switch container's `switch` (the `switch` or `state` group it follows, its default, and the children each value plays), a blend container's `layers` (the game parameter each follows and each child's volume curve over it), and a music track's `sources`. `events` takes ids (numbers, or decimal or 0x text) and event names. With no events, every event (about 23,500) into `outFile`; more than 200 go only into `outFile` |
+| `sound.bankObjects { bank, outFile?, types? }` | One bank's objects as plain records, the raw way in: `bank` is its path, file name or name; `types` keeps only those object types; more than 2,000 go only into `outFile` |
+
+```jsonc
+// sound.graph { "events": ["ui_menu_value_up"] }
+{ "eventCount": 1, "nodeCount": 1,
+  "events": [{ "id": 2913248083, "name": "ui_menu_value_up", "banks": ["base\\sound\\soundbanks\\sfx_container.bnk"],
+               "actions": [{ "id": 391371679, "kind": 1027, "name": "play", "target": 414951601, "targetIsBus": false }],
+               "media": [439494209] }],
+  "nodes": { "414951601": { "id": 414951601, "type": 2, "kind": "sound", "parent": 953719022,
+                            "sound": { "media": 439494209, "stream": "streamed", "plugin": "0x10001", "size": 19296 } } } }
+```
+
+The reader is REDbridge's own, written from the layout the game's banks show. Checked against game 2.51: every one of the 204,910 objects is read with no layout failure, every switch container's cases and blend container's layers end where their object ends, every output bus a sound names is a bus, and for 17,625 events the sounds reached are exactly those the game's own `sfx_container.opusinfo` groups under the event (2,111 reach more, since the graph follows every switch; 822 have more in the index). What is not read yet: a music switch's decision tree (its children are listed), and the names of action kinds other than the four above (each carries its raw `kind`). About 600 events play an object that no bank defines; they list it in `missing`.
+
 ## Repository layout
 
 | Path | Contents |
