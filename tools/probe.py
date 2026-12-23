@@ -464,6 +464,33 @@ def main():
     b.call("cr2w.close", doc=kdoc)
     print("   patched inside both buffers, saved, read back, undone:", kback)
 
+    # sector.build roads and cables (step 7 of the NCWE review, for EDGEmap): the game's bendable meshes laid along a curve.
+    road_mesh = "base\\worlds\\03_night_city\\sectors\\_external\\road_meshes\\bended\\br_e574f02f_rt_1way_1lane_no_sidewalk_12m.mesh"
+    cable_mesh = "base\\environment\\decoration\\electronics\\attachments\\cables\\bended_cables\\bended_mesh_r15_sub_20_triangle.mesh"
+    roads_project = os.path.join(out, "roads-project")
+    fresh_dir(roads_project)
+    roads_scene = {"format": 1, "name": "Probe Roads", "objects": [
+        {"id": "street", "kind": "road", "resource": road_mesh, "props": {"points": [[-1200, 1500, 20], [-1170, 1510, 21], [-1140, 1540, 22]]}},
+        {"id": "wire", "kind": "cable", "resource": cable_mesh, "props": {"points": [[-1200, 1500, 30], [-1190, 1500, 28.5], [-1180, 1500, 30]]}},
+    ]}
+    rb = step("sector.build (road and cable)", lambda: b.call("sector.build", project=roads_project, scene=roads_scene))
+    rroot = json.loads(b.call("cr2w.fileToJson", file=rb["sector"])["json"])["Data"]["RootChunk"]
+    rtypes = [n["Data"]["$type"] for n in rroot["nodes"]]
+    road_node = rroot["nodes"][rtypes.index("worldCookedBendedMeshNode")]["Data"]["buffer"]["Data"]
+    cable_node = rroot["nodes"][rtypes.index("worldCookedCableMeshNode")]["Data"]["buffer"]["Data"]
+    road_entries = [e for e in rroot["nodeData"]["Data"] if int(e["nodeIdx"]) == rtypes.index("worldCookedBendedMeshNode")]
+    print(f"   nodes {rtypes}; road pieces {len(road_node['InnerNodes'])} of {road_node['InnerNodes'][0]['deformationDataCount']} frames; cable pieces {len(cable_node['InnerNodes'])} of {cable_node['InnerNodes'][0]['deformationDataCount']} frames")
+    assert rtypes.count("worldCookedBendedMeshNode") == 1 and rtypes.count("worldCookedCableMeshNode") == 1 and rtypes.count("worldCollisionNode") == len(road_node["InnerNodes"]), rtypes
+    assert sorted(e["instanceIndex"] for e in road_entries) == list(range(len(road_node["InnerNodes"]))), "each road piece needs its own entry"
+    assert len(road_node["DeformationData"]) == sum(i["deformationDataCount"] for i in road_node["InnerNodes"]) and len(road_node["DeformedBoxes"]) == len(road_node["InnerNodes"])
+    assert cable_node["InnerNodes"][0]["deformationDataCount"] == 21, "a game cable tube has 21 joints"
+    try:
+        b.call("sector.build", project=roads_project, name="bad", scene={"format": 1, "objects": [{"id": "r", "kind": "road", "resource": cable_mesh, "props": {"points": [[0, 0, 0], [10, 0, 0]]}}]})
+        raise AssertionError("a cable tube taken as a road piece should be refused")
+    except RuntimeError as e:
+        assert "not a road piece" in str(e), e
+        print("   a cable tube as a road: refused")
+
     # sector.build removals (issue #18, for EDGEbuilder's doors): ArchiveXL node deletions in the .xl, checked against the sector.
     rm_project = os.path.join(out, "removal-project")
     fresh_dir(rm_project)

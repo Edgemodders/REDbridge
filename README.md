@@ -130,6 +130,8 @@ A texture group name works the same way (`"TEXG_Generic_Data"`). An object, `{ "
 | `occluder` | a mesh; the game's editor box by default | `type` (`Default`, `None`, `Detail`, `MinorInterior`, `MajorInterior`, `Exterior`), `autoHideScale` (0 to 255, 255) | 11 × its size, 40 to 400 m |
 | `collision` | none | `shapes` (one 1 m box), `preset` (`World Static`), `material` (`concrete.physmat`) | 11 × its size, 40 to 400 m |
 | `copy` | none: `from` names a game entry | `collision: "box"` on a copy of a mesh or entity | its original's distance |
+| `road` | a road piece the game bends (`...\road_meshes\bended\br_*.mesh`) | `points` (required: world places the road runs through), `banking` (0, degrees, raising the right edge), `collision` (true), `collisionMaterial` (`asphalt.physmat`), `collisionThickness` (0.5), `collisionPreset` (`World Static`) | 250 m |
+| `cable` | a cable tube the game hangs (`...\cables\bended_cables\*.mesh`) | `points` (required: world places the cable hangs through, its sag included) | π × each piece's box diagonal, at least 27 m |
 
 A decal projects through its node's box, and the editor box occluder fills it, so the object's `scale` is its size in metres.
 
@@ -144,6 +146,19 @@ A `collision` object is the game's own collision node: invisible shapes that sto
 ```
 
 Each shape may also take a `rotation` (a quaternion, x y z w). `preset` is one of the game's collision presets (`engine\physics\collision_presets.json`: `World Static`, `Block Player and Vehicles`, `Player Blocker` and the rest) and `material` one of its physics materials (`base\physics\physicsmaterials.physmatlib`, the footstep and bullet surface: `concrete.physmat`, `metal.physmat`, `wood.physmat` and the rest); a name the game's lists do not have is written as given, with a warning. The game keeps its own collision only cooked (`worldCookedCollisionNode`); 2.51's own shapes hold the same records, so the values here follow them. Checked by the probe (each kind written and read back), and seen in the game on 2.51 on 2026-12-15: a particle, an effect, a decal, a collision box V stands on, and a mesh with a fitted box V cannot walk through. An occluder draws nothing, so it was not judged. A light did not show in that test; baked lights now light every channel and the world, as the game's own do, which is unverified until a retest.
+
+### Roads and cables
+
+A `road` or `cable` lays one of the game's bendable meshes along a curve through `props.points` (world places; the object's transform is not used). The curve is split into whole lengths of the mesh, stretched evenly to fit, and each piece is bent by one frame per bone of the mesh's rig, as the game bends its own: a road piece (bones `RoadBone0` and on) keeps its section upright on a slope, and a cable (joints `joint1` and on) hangs in the plane of its points.
+
+```jsonc
+{ "id": "street", "kind": "road", "resource": "base\\worlds\\03_night_city\\sectors\\_external\\road_meshes\\bended\\br_e574f02f_rt_1way_1lane_no_sidewalk_12m.mesh",
+  "props": { "points": [[-11073, -137, 41], [-11020, -120, 41], [-10990, -80, 42]] } },
+{ "id": "wire", "kind": "cable", "resource": "base\\environment\\decoration\\electronics\\attachments\\cables\\bended_cables\\bended_mesh_r15_sub_20_triangle.mesh",
+  "props": { "points": [[-11000, -100, 50], [-10990, -100, 48.5], [-10980, -100, 50]] } }
+```
+
+Written as game 2.51 keeps its own: one cooked road node holding every road piece of the scene and one cooked cable node holding every cable piece, each piece with a node-data entry of its own, with the values 2.51's own roads and cables hold. The game cooks no collision for its roads, so a road gets collision boxes along its curve, one per frame span, its top at the curve, unless `collision` is false. A mesh not rigged for bending is refused. Checked on 2.51: one of the game's own road pieces and cable pieces, laid again through their frame points, comes out with the game's frames (points within 0.2 cm, axes within 1 degree; REDbridge's session, 2026-12-22), and the probe bakes a road and a cable and reads them back. Not yet tried in the game; EDGEmap's road spike saw one cooked road node from a mod's sector bend as laid out on 2.5 (several such nodes in one sector broke apart, which is why every piece goes into one node). Junctions between roads, traffic and the game's road markings are not made.
 
 ### Copies of the game's own things
 

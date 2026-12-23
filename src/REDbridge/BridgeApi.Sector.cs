@@ -146,6 +146,9 @@ public sealed partial class BridgeApi
         ["occluder"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 1),
         ["decal"] = (Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_Culling_IsCullable, 1),
         ["collision"] = (Enums.ENodeFlags.FLAG_Building, 1),
+        // As game 2.51's own roads (most of its plain road pieces) and cables; priority 70 on every one read.
+        ["road"] = (Enums.ENodeFlags.FLAG_Road | Enums.ENodeFlags.FLAG_Culling_IsCullable | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 70),
+        ["cable"] = (Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_Culling_IsCullable | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 70),
     };
 
     private const uint NodeDataBufferFlags = 7471104; // as on base-game 2.5 sectors
@@ -227,6 +230,7 @@ public sealed partial class BridgeApi
         var refs = new HashSet<string>(StringComparer.Ordinal);
         var collisionShapes = new Dictionary<SceneObject, List<CollisionShapeSpec>>(ReferenceEqualityComparer.Instance);
         var copies = new Dictionary<SceneObject, CopySource>(ReferenceEqualityComparer.Instance);
+        var bends = new Dictionary<SceneObject, BendPlan>(ReferenceEqualityComparer.Instance);
         var seen = new Dictionary<string, RemovalSector>(StringComparer.OrdinalIgnoreCase);
         var gameLoaded = _host.GameDir is not null;
         if (!gameLoaded)
@@ -245,7 +249,16 @@ public sealed partial class BridgeApi
             }
             if (!NodeSetup.ContainsKey(o.Kind) && o.Kind != "copy")
             {
-                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder, collision or copy");
+                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder, collision, road, cable or copy");
+            }
+            if (IsBendKind(o.Kind) && PlanBend(o, mods, gameLoaded || !mods.IsEmpty, errors, label) is { } plan)
+            {
+                bends[o] = plan;
+                if (o.Kind == "road" && Prop(o.Props ?? [], "collision", true))
+                {
+                    var material = Prop(o.Props ?? [], "collisionMaterial", "asphalt.physmat");
+                    CheckPhysicsNames(label, Prop(o.Props ?? [], "collisionPreset", DefaultCollisionPreset), [new("box", [1, 1, 1], [0, 0, 0], [0, 0, 0, 1], material)], warnings);
+                }
             }
             if (o.Kind == "copy")
             {
@@ -275,7 +288,7 @@ public sealed partial class BridgeApi
                 collisionShapes[o] = shapes;
                 CheckPhysicsNames(label, Prop(o.Props ?? [], "preset", DefaultCollisionPreset), shapes, warnings);
             }
-            if (o.Props?.TryGetValue("collision", out var fit) == true)
+            if (!IsBendKind(o.Kind) && o.Props?.TryGetValue("collision", out var fit) == true)
             {
                 var fits = o.Kind is "mesh" or "entity" || (copies.TryGetValue(o, out var fc) && fc.Bounds is "mesh" or "entity");
                 if (!fits || fit.ValueKind != JsonValueKind.String || fit.GetString() != "box")
@@ -359,7 +372,21 @@ public sealed partial class BridgeApi
             float[] boxMax = [float.MinValue, float.MinValue, float.MinValue];
             var largestRange = 0f;
 
-            var queue = new List<SceneObject>(model.Objects);
+            // Roads and cables go into one cooked node per kind after the loop; a road's collision
+            // boxes, one collision object per piece, go through the loop.
+            var queue = new List<SceneObject>(model.Objects.Where(o => !IsBendKind(o.Kind)));
+            foreach (var (o, plan) in bends)
+            {
+                if (o.Kind == "road" && Prop(o.Props ?? [], "collision", true))
+                {
+                    foreach (var piece in plan.Pieces)
+                    {
+                        var (box, boxShapes) = RoadCollision(piece, plan.Template);
+                        collisionShapes[box] = boxShapes;
+                        queue.Add(box);
+                    }
+                }
+            }
             for (var i = 0; i < queue.Count; i++)
             {
                 var o = queue[i];
@@ -430,6 +457,27 @@ public sealed partial class BridgeApi
                 {
                     boxMin[k] = Math.Min(boxMin[k], world.Min[k]);
                     boxMax[k] = Math.Max(boxMax[k], world.Max[k]);
+                }
+            }
+            foreach (var cable in new[] { false, true })
+            {
+                var pieces = bends.Where(kv => kv.Value.Rig.Cable == cable).SelectMany(kv => kv.Value.Pieces).ToList();
+                if (pieces.Count == 0)
+                {
+                    continue;
+                }
+                var (bendNode, entries) = BendNode(pieces, cable, sector.Nodes.Count);
+                sector.Nodes.Add(new CHandle<worldNode>(bendNode));
+                foreach (var (piece, entry) in pieces.Zip(entries))
+                {
+                    nodeData.Add(entry);
+                    largestRange = Math.Max(largestRange, entry.StreamingDistance);
+                    for (var k = 0; k < 3; k++)
+                    {
+                        var at = k == 0 ? piece.Origin.X : k == 1 ? piece.Origin.Y : piece.Origin.Z;
+                        boxMin[k] = Math.Min(boxMin[k], at + piece.Box.Min[k]);
+                        boxMax[k] = Math.Max(boxMax[k], at + piece.Box.Max[k]);
+                    }
                 }
             }
 
