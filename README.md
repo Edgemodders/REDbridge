@@ -160,6 +160,24 @@ A `road` or `cable` lays one of the game's bendable meshes along a curve through
 
 Written as game 2.51 keeps its own: one cooked road node holding every road piece of the scene and one cooked cable node holding every cable piece, each piece with a node-data entry of its own, with the values 2.51's own roads and cables hold. The game cooks no collision for its roads, so a road gets collision boxes along its curve, one per frame span, its top at the curve, unless `collision` is false. A mesh not rigged for bending is refused. Checked on 2.51: one of the game's own road pieces and cable pieces, laid again through their frame points, comes out with the game's frames (points within 0.2 cm, axes within 1 degree; REDbridge's session, 2026-12-22), and the probe bakes a road and a cable and reads them back. Not yet tried in the game; EDGEmap's road spike saw one cooked road node from a mod's sector bend as laid out on 2.5 (several such nodes in one sector broke apart, which is why every piece goes into one node). Junctions between roads, traffic and the game's road markings are not made.
 
+### Traffic lanes
+
+The game's cars and pedestrians follow lanes kept for the whole world in four files under `base\worlds\03_night_city\sectors\_generated\traffic\` (lanes, their outlines, their links and a spatial index). ArchiveXL cannot change them in part, so a mod that adds lanes ships whole copies of those files: two such mods overwrite each other, and a mod built from Phantom Liberty's copy differs from one built from the base game's. Merging every installed mod's lanes into the player's own copy at deploy is planned for EDGEdeck; until then, one mod's lanes at a time.
+
+| Method | Does |
+|---|---|
+| `traffic.lanes { box?, limit? }` | The game's lanes from the copy the game loads (`archive` names it): each lane's `index`, its identity `id` (`node`, `lane`, `sequence`, `reversed`, which stays the same when lanes move in the arrays), `points`, `width`, `maxSpeed` (metres a second, unverified), `flags`, `length`, `out` and `in` links. `box` keeps the lanes whose centre line enters it |
+| `traffic.build { project, lanes }` | Writes the four files into the project's `source\archive` with the new lanes added. Each lane: `id`, `points` (world places, in the way it runs), `kind` (`road` or `pavement`), `width`, `speed`, `flags` and `next`/`prev` links, each `{ "lane": "<an id of this call>" }` or `{ "game": <a lane's id from traffic.lanes> }`. A new lane is modelled on the first game lane it links to (its width, speed, crowd and road material data), joins that lane's network, and the game lane gets the link too |
+
+```jsonc
+// traffic.build: a lane carrying on from a game lane's end
+{ "project": "C:\\Mods\\MyRoad", "lanes": [
+  { "id": "my_road_east", "kind": "road", "points": [[-1450, -950, 12], [-1420, -948, 12], [-1390, -940, 12.5]],
+    "prev": [{ "game": { "node": "11538120692485943070", "lane": 0, "sequence": 0, "reversed": false } }] } ] }
+```
+
+Checked on 2.51 by the probe: with no new lanes the four files come out byte for byte the game's, and a lane carrying on from a game lane is linked both ways. Not yet tried in the game. Not written: the game's traffic collision, null area and lane spot files, and the spatial index's cell table, so whether the game's traffic finds lanes far from its own is unverified. The lane writing is adapted from NCWE-CE (by the Open//77 team, GPL-3.0-only, at commit fc1c9a5).
+
 ### Copies of the game's own things
 
 A `copy` object places a copy of something already in the game's world, at the object's own transform. `from` names the game entry as `sector.nodes` gives it, and for an instanced mesh or instanced destructible mesh, which of its copies (`instance`, the look; the place is the object's):

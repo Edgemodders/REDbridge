@@ -491,6 +491,32 @@ def main():
         assert "not a road piece" in str(e), e
         print("   a cable tube as a road: refused")
 
+    # traffic.lanes and traffic.build (step 8 of the NCWE review): the game's lanes read, and written back with one more.
+    tfolder = "base\\worlds\\03_night_city\\sectors\\_generated\\traffic\\"
+    tfiles = ["all.traffic_persistent", "all.lane_polygons", "all.lane_connections", "all.spatial_representation"]
+    lanes_all = step("traffic.lanes", lambda: b.call("traffic.lanes", limit=20000))
+    print(f"   {lanes_all['total']:,} lanes from {lanes_all['archive']}")
+    traffic_project = os.path.join(out, "traffic-project")
+    fresh_dir(traffic_project)
+    step("traffic.build (no new lanes)", lambda: b.call("traffic.build", project=traffic_project, lanes=[])["written"])
+    import hashlib
+    for tf in tfiles:
+        gpath = os.path.join(traffic_project, "game-" + tf)
+        b.call("archive.extract", path=tfolder + tf, outFile=gpath)
+        same = hashlib.sha256(open(gpath, "rb").read()).digest() == hashlib.sha256(open(os.path.join(traffic_project, "source", "archive", local(tfolder + tf)), "rb").read()).digest()
+        assert same, f"{tf} with no new lanes should be the game's byte for byte"
+    print("   no new lanes: all four files byte for byte the game's")
+    drive = next(l for l in lanes_all["lanes"] if "Road" in l["flags"] and not {"TrafficDisabled", "Intersection", "NoAIDriving", "GPSOnly"} & set(l["flags"]) and len(l["points"]) >= 3)
+    e1, e0 = drive["points"][-1], drive["points"][-2]
+    dn = math.dist(e0, e1) or 1
+    carry = [[e1[k] + (e1[k] - e0[k]) / dn * s for k in range(3)] for s in (0, 15, 30)]
+    tb = step("traffic.build (a lane carrying on from a game lane)", lambda: b.call("traffic.build", project=traffic_project, lanes=[{"id": "probe_lane", "kind": "road", "points": carry, "prev": [{"game": drive["id"]}]}]))
+    assert tb["added"] == 1 and tb["gameLanes"] == lanes_all["total"], tb
+    tconn = json.loads(b.call("cr2w.fileToJson", file=os.path.join(traffic_project, "source", "archive", local(tfolder + tfiles[2])))["json"])["Data"]["RootChunk"]["data"]
+    led = [int(o["laneIndex"]) for o in next(e for e in tconn if int(e["index"]) == drive["index"])["value"]["outlanes"]]
+    assert lanes_all["total"] in led, "the game lane should lead into the new one"
+    print("   the game lane leads into the new lane")
+
     # sector.build removals (issue #18, for EDGEbuilder's doors): ArchiveXL node deletions in the .xl, checked against the sector.
     rm_project = os.path.join(out, "removal-project")
     fresh_dir(rm_project)
