@@ -132,6 +132,7 @@ A texture group name works the same way (`"TEXG_Generic_Data"`). An object, `{ "
 | `copy` | none: `from` names a game entry | `collision: "box"` on a copy of a mesh or entity | its original's distance |
 | `road` | a road piece the game bends (`...\road_meshes\bended\br_*.mesh`) | `points` (required: world places the road runs through), `banking` (0, degrees, raising the right edge), `collision` (true), `collisionMaterial` (`asphalt.physmat`), `collisionThickness` (0.5), `collisionPreset` (`World Static`) | 250 m |
 | `cable` | a cable tube the game hangs (`...\cables\bended_cables\*.mesh`) | `points` (required: world places the cable hangs through, its sag included) | π × each piece's box diagonal, at least 27 m |
+| `terrain` | none | `heights` (required: a greyscale PNG of 8 or 16 bits, row 0 at the north edge; a path, or one relative to the project), `origin` (required: the world x and y of its south-west corner), `spacing` (required: metres between samples), `range` (required: [low, high], the heights in metres that 0 and the PNG's top stand for), `material` (`dirt.physmat`), `collision` (true) | 443 m |
 
 A decal projects through its node's box, and the editor box occluder fills it, so the object's `scale` is its size in metres.
 
@@ -159,6 +160,17 @@ A `road` or `cable` lays one of the game's bendable meshes along a curve through
 ```
 
 Written as game 2.51 keeps its own: one cooked road node holding every road piece of the scene and one cooked cable node holding every cable piece, each piece with a node-data entry of its own, with the values 2.51's own roads and cables hold. The game cooks no collision for its roads, so a road gets collision boxes along its curve, one per frame span, its top at the curve, unless `collision` is false. A mesh not rigged for bending is refused. Checked on 2.51: one of the game's own road pieces and cable pieces, laid again through their frame points, comes out with the game's frames (points within 0.2 cm, axes within 1 degree; REDbridge's session, 2026-12-22), and the probe bakes a road and a cable and reads them back. Not yet tried in the game; EDGEmap's road spike saw one cooked road node from a mod's sector bend as laid out on 2.5 (several such nodes in one sector broke apart, which is why every piece goes into one node). Junctions between roads, traffic and the game's road markings are not made.
+
+### Terrain
+
+A `terrain` object bakes a ground shaped outside the game (issue #34, for EDGEmap and EDGEworld) as the game keeps its own ground's collision on 2.51: one terrain collision node per 128 m square of the world's 128 m grid that the ground touches, each a PhysX height field of 264 x 264 samples 0.5 m apart. The heights are read from the PNG between its samples, so a grid of 4 m comes out smooth. Places outside the grid are holes, so the ground stops where the grid does. This first step makes what V stands and walks on and cars drive on; the surface meshes (what is seen) and the far stand-in come next.
+
+```jsonc
+{ "id": "ground", "kind": "terrain",
+  "props": { "heights": "terrain\\hk.heights.png", "origin": [-12600, -600], "spacing": 4, "range": [-5, 80], "material": "dirt.physmat" } }
+```
+
+Checked on 2.51: one of the game's own terrain cells, written out as a PNG and baked again, comes back with the game's header and every sample within 1 mm, its node where the game's stands; the probe bakes a ground and reads it back. Not yet tried in the game. A cell is about 280 KB, so a scene holds at most 400 cells (about 2.5 km square). The height field's layout follows what NCWE-CE (by the Open//77 team, GPL-3.0-only, at commit fc1c9a5) documents.
 
 ### Traffic lanes
 

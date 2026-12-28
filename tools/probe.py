@@ -491,6 +491,28 @@ def main():
         assert "not a road piece" in str(e), e
         print("   a cable tube as a road: refused")
 
+    # sector.build terrain (REDbridge #34): a 16-bit height PNG baked as the game's terrain collision cells.
+    terrain_project = os.path.join(out, "terrain-project")
+    fresh_dir(terrain_project)
+    tw, th, tsp, tox, toy = 40, 30, 4.0, 1037.0, 2011.0
+    theights = [20 + 0.05 * c * tsp + 3 * math.sin(r / 5) for r in range(th) for c in range(tw)]
+    tlo, thi = min(theights), max(theights)
+    trows = b"".join(b"\x00" + b"".join(struct.pack(">H", round((v - tlo) / (thi - tlo) * 65535)) for v in theights[r * tw:(r + 1) * tw]) for r in range(th))
+    def pchunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    tpng = os.path.join(terrain_project, "heights.png")
+    with open(tpng, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + pchunk(b"IHDR", struct.pack(">IIBBBBB", tw, th, 16, 0, 0, 0, 0)) + pchunk(b"IDAT", zlib.compress(trows)) + pchunk(b"IEND", b""))
+    tb2 = step("sector.build (terrain)", lambda: b.call("sector.build", project=terrain_project, scene={"format": 1, "name": "Probe Terrain", "objects": [
+        {"id": "ground", "kind": "terrain", "props": {"heights": "heights.png", "origin": [tox, toy], "spacing": tsp, "range": [tlo, thi]}}]}))
+    troot = json.loads(b.call("cr2w.fileToJson", file=tb2["sector"])["json"])["Data"]["RootChunk"]
+    tcells = [n["Data"] for n in troot["nodes"] if n["Data"]["$type"] == "worldTerrainCollisionNode"]
+    twant = (int((tox + (tw - 1) * tsp) // 128) - int(tox // 128) + 1) * (int((toy + (th - 1) * tsp) // 128) - int(toy // 128) + 1)
+    import base64
+    tgeom = base64.b64decode(tcells[0]["heightfieldGeometry"]["Bytes"]) if tcells else b""
+    print(f"   {len(tcells)} collision cells of {twant} expected; height field {tgeom[:8]}, {len(tgeom):,} bytes")
+    assert len(tcells) == twant and tgeom[:8] == b"NXS\x01HFHF" and len(tgeom) == 86 + 264 * 264 * 4, "terrain cells"
+
     # traffic.lanes and traffic.build (step 8 of the NCWE review): the game's lanes read, and written back with one more.
     tfolder = "base\\worlds\\03_night_city\\sectors\\_generated\\traffic\\"
     tfiles = ["all.traffic_persistent", "all.lane_polygons", "all.lane_connections", "all.spatial_representation"]

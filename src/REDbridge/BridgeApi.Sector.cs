@@ -149,6 +149,8 @@ public sealed partial class BridgeApi
         // As game 2.51's own roads (most of its plain road pieces) and cables; priority 70 on every one read.
         ["road"] = (Enums.ENodeFlags.FLAG_Road | Enums.ENodeFlags.FLAG_Culling_IsCullable | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 70),
         ["cable"] = (Enums.ENodeFlags.FLAG_Building | Enums.ENodeFlags.FLAG_Culling_IsCullable | Enums.ENodeFlags.FLAG_AllowDistanceBoosting, 70),
+        // As game 2.51's own terrain collision cells (REDbridge #34).
+        ["terrain"] = (Enums.ENodeFlags.FLAG_AllowForceStreamIn | Enums.ENodeFlags.FLAG_Building, 1),
     };
 
     private const uint NodeDataBufferFlags = 7471104; // as on base-game 2.5 sectors
@@ -231,6 +233,8 @@ public sealed partial class BridgeApi
         var collisionShapes = new Dictionary<SceneObject, List<CollisionShapeSpec>>(ReferenceEqualityComparer.Instance);
         var copies = new Dictionary<SceneObject, CopySource>(ReferenceEqualityComparer.Instance);
         var bends = new Dictionary<SceneObject, BendPlan>(ReferenceEqualityComparer.Instance);
+        var terrains = new Dictionary<SceneObject, List<TerrainCellNode>>(ReferenceEqualityComparer.Instance);
+        var projectRoot = project.EndsWith(".cpmodproj", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(Path.GetFullPath(project))! : Path.GetFullPath(project);
         var seen = new Dictionary<string, RemovalSector>(StringComparer.OrdinalIgnoreCase);
         var gameLoaded = _host.GameDir is not null;
         if (!gameLoaded)
@@ -249,7 +253,11 @@ public sealed partial class BridgeApi
             }
             if (!NodeSetup.ContainsKey(o.Kind) && o.Kind != "copy")
             {
-                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder, collision, road, cable or copy");
+                errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder, collision, road, cable, terrain or copy");
+            }
+            if (o.Kind == "terrain" && PlanTerrain(o, projectRoot, errors, warnings, label) is { } cells)
+            {
+                terrains[o] = cells;
             }
             if (IsBendKind(o.Kind) && PlanBend(o, mods, gameLoaded || !mods.IsEmpty, errors, label) is { } plan)
             {
@@ -374,7 +382,7 @@ public sealed partial class BridgeApi
 
             // Roads and cables go into one cooked node per kind after the loop; a road's collision
             // boxes, one collision object per piece, go through the loop.
-            var queue = new List<SceneObject>(model.Objects.Where(o => !IsBendKind(o.Kind)));
+            var queue = new List<SceneObject>(model.Objects.Where(o => !IsBendKind(o.Kind) && o.Kind != "terrain"));
             foreach (var (o, plan) in bends)
             {
                 if (o.Kind == "road" && Prop(o.Props ?? [], "collision", true))
@@ -457,6 +465,22 @@ public sealed partial class BridgeApi
                 {
                     boxMin[k] = Math.Min(boxMin[k], world.Min[k]);
                     boxMax[k] = Math.Max(boxMax[k], world.Max[k]);
+                }
+            }
+            // A terrain's collision cells, one node and entry each.
+            foreach (var (o, cells) in terrains)
+            {
+                foreach (var cell in cells)
+                {
+                    sector.Nodes.Add(new CHandle<worldNode>(cell.Node));
+                    var entry = TerrainEntry(cell, sector.Nodes.Count - 1, o.Streaming?.Primary);
+                    nodeData.Add(entry);
+                    largestRange = Math.Max(largestRange, entry.StreamingDistance);
+                    for (var k = 0; k < 3; k++)
+                    {
+                        boxMin[k] = Math.Min(boxMin[k], cell.Box.Min[k]);
+                        boxMax[k] = Math.Max(boxMax[k], cell.Box.Max[k]);
+                    }
                 }
             }
             foreach (var cable in new[] { false, true })
