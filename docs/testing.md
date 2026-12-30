@@ -42,4 +42,30 @@ In the hall outside V's apartment door (H10, V at -1392.3, 1273.0, 123.1). Steps
 
 Who can run it: a session driving through REDnode's MCP tools (`test_session_start`, then `game_teleport`, `world_pin`, `game_input` and `game_image` through `test_call`) runs every step once the owner allows the test session in the game; the owner answers each Look, from the game or from the pictures.
 
+#### Second run: results (2026-12-30, 13:42 to 13:52, EDGEweb's script, REDnode 0.106.3, game 2.51)
+
+Five of seven as expected; steps 4 and 7 failed on the test's places, not on what REDbridge wrote. EDGEweb's full answer is in the Current Tests page's `handoffs/RB5-S2-r1`.
+
+| # | Result | Seen |
+|---|---|---|
+| 1 | Passed | The hall lit strongly red; the light at (-1392.3, 1272, 124.9). Lighting every channel and the world fixed the first run's unseen light |
+| 2 | Passed | Bin 90 floats at 124.58. Sign 697 reads scale 3 (box 1.17 x 1.26 m) at the same height, behind the bin rather than above it, so the bin hides most of it |
+| 3 | Passed | Bag 398 draws the cargo crate, tilted as the bag was; barrel 462 is gone (scale 0, moved to z -2000 by ArchiveXL) |
+| 4 | Failed (placement) | The road is there (a cooked road node, streamed and visible, its collision at 79.75), but the game's ground is higher along y -2778 (80.09, rock at 81.99), so only its north edge shows |
+| 5 | Passed | One cable, sagging across the plaza |
+| 6 | Passed | V walked up the ramp from (-1931.3, -2745.9, 80.74) to (-1931.3, -2736.4, 83.11), stopped there by a steel beam of the game's; rays hit the terrain node at 80.95, 82.20 and 83.45 m, the slope as built. The start (-1923, -2752) has no ground, and at x -1932 the ramp begins with a 0.58 m edge: start at (-1932, -2753) and jump |
+| 7 | Failed (placement) | Cars take the new lane: a pickup and a van stood on its line at (-1389.2, 1296.0) and (-1390.7, 1290.7). But the 3.5 m swing ran over the east kerb and its railing; the pickup knocked the railing down and stopped on it, the van queued behind, so the way back was not seen |
+
+#### Third run (not run yet): steps 4 and 7 placed again
+
+| | |
+|---|---|
+| Build | REDbridge main 456859e; REDbridge Scene Test 3 (`redbridge_scene_test_3.archive`, 7,282,688 bytes, and its `.xl`), built by `rb5v3-build.py`; in EDGEdeck's library as `redbridge-scene-test-3`, off. It replaces Scene Test 2 (both replace the traffic files): Scene Test 2 comes out at the same deploy |
+| Source | `E:\Modding\Cyberpunk 2077\Projects\REDbridgeSceneTest3` |
+
+| # | Do | Should see | Pin at |
+|---|---|---|---|
+| 4 | Move V to Dogtown's plaza, about (-1926, -2768, 80) | Look: is there an asphalt road 24 m long along y = -2768 (x -1938 to -1914), on the flat paving, that V can stand on? | -1926, -2768, 79.66 |
+| 7 | Move V to the street below H10 (z 22.9), looking north along lane #6774, for up to 3 minutes | Look: does a northbound car swing about 1.5 m east and back into its lane (the new lane leaves #6774 15 m in and rejoins it at 55 m, inside the lane's own 5 m)? | about -1390.0, 1301.2, 22.9 |
+
 The steps match the Current Tests page and the dashboard's RB5.
