@@ -188,7 +188,7 @@ The game's cars and pedestrians follow lanes kept for the whole world in four fi
     "prev": [{ "game": { "node": "11538120692485943070", "lane": 0, "sequence": 0, "reversed": false } }] } ] }
 ```
 
-Checked on 2.51 by the probe: with no new lanes the four files come out byte for byte the game's, and a lane carrying on from a game lane is linked both ways. Seen in the game on 2.51 (2026-12-30, RB5's second run): cars took a new lane that left a game lane and swung aside; that one ran over a kerb, so the way back is retested with a smaller swing. Not written: the game's traffic collision, null area and lane spot files, and the spatial index's cell table, so whether the game's traffic finds lanes far from its own is unverified. The lane writing is adapted from NCWE-CE (by the Open//77 team, GPL-3.0-only, at commit fc1c9a5).
+Checked on 2.51 by the probe: with no new lanes the four files come out byte for byte the game's, and a lane carrying on from a game lane is linked both ways. Seen in the game on 2.51 (2026-12-30, RB5's second run): cars took a new lane that left a game lane and swung aside; that one ran over a kerb, so the way back is retested with a smaller swing. Not written: the game's traffic collision, null area and lane spot files, and the spatial index's cell table, so whether the game's traffic finds lanes far from its own is unverified. Those files then count one lane fewer than the four written; with a lane added this way, traffic elsewhere looked normal by eye on 2026-12-30 (two streets, in City Center and Little China; not a proof for the whole city). The lane writing is adapted from NCWE-CE (by the Open//77 team, GPL-3.0-only, at commit fc1c9a5).
 
 ### Copies of the game's own things
 
