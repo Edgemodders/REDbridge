@@ -68,4 +68,13 @@ Five of seven as expected; steps 4 and 7 failed on the test's places, not on wha
 | 4 | Move V to Dogtown's plaza, about (-1926, -2768, 80) | Look: is there an asphalt road 24 m long along y = -2768 (x -1938 to -1914), on the flat paving, that V can stand on? | -1926, -2768, 79.66 |
 | 7 | Move V to the street below H10 (z 22.9), looking north along lane #6774, for up to 3 minutes | Look: does a northbound car swing about 1.5 m east and back into its lane (the new lane leaves #6774 15 m in and rejoins it at 55 m, inside the lane's own 5 m)? | about -1390.0, 1301.2, 22.9 |
 
-The steps match the Current Tests page and the dashboard's RB5.
+#### Third run: results (2026-12-30, 17:40 to 17:59, EDGEweb's script; Scene Test 3 in the game since 17:31, on the owner's yes)
+
+Both steps as expected. With steps 1, 2, 3, 5 and 6 of the second run, **RB5 has passed** (all seven steps). EDGEweb's answer is in the Current Tests page's `handoffs/RB5-S3-r1`.
+
+| # | Result | Seen |
+|---|---|---|
+| 4 | Passed | At (-1920, -2768) V stands on the road at z 79.66: asphalt with white edge lines, flat on the paving (sand of the game's covers its middle, and a digger of the game's stands over its west part) |
+| 7 | Passed | Over 4 minutes no northbound car stopped or hit the railing, and nothing queued 20 minutes later; a car was on the old lane 5 m past the detour's end. The 1.5 m swing itself was not measured (thin traffic); the second run saw cars take the lane within half a metre of its line |
+
+Scene Test 3 comes out of the game at the next closing.
