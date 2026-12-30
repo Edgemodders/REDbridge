@@ -216,7 +216,7 @@ So the native texture path (decode, import with DirectXTex on the CPU, pack with
 
 ### Sound import (2026-12-14)
 
-`sound.importWavs` runs `opusenc` and `opusdec`. WolvenKit ships only Windows `.exe` files (opus-tools 0.2 on libopus 1.3-rc2), so the Linux zip carries its own: `tools/linux/build-opus-tools.sh` builds opus-tools 0.2 on libopus 1.3, libopusenc 0.2.1, opusfile 0.12 and libogg 1.3.5 (Xiph release tarballs, checked by SHA-256) into `opus-tools/`, the libraries linked in, needing only the system's C library. opusinfo (GPL-2.0) is not built. The bridge takes `opus-tools/opusenc` beside it, else, off Windows, `opusenc` on `PATH` (a distribution's opus-tools package). Arguments now go as a list rather than one quoted string.
+`sound.importWavs` runs `opusenc` and `opusdec`. WolvenKit ships only Windows `.exe` files (opus-tools 0.2 on libopus 1.3-rc2), so the Linux zip carries its own: `tools/linux/build-opus-tools.sh` builds opus-tools 0.2 on libopus 1.3, libopusenc 0.2.1, opusfile 0.12 and libogg 1.3.5 (Xiph release tarballs, checked by SHA-256) into `opus-tools/`, the libraries linked in, needing only the system's C library. opusinfo (GPL-2.0) is not built. The bridge takes `opus-tools/opusenc` beside it, else, off Windows, `opusenc` on `PATH` (a distribution's opus-tools package). If the zip's two lost their exec bits (an extension that unzips without the zip's permissions and makes only `REDbridge` executable), the bridge sets them again before running them (2026-12-29). Arguments now go as a list rather than one quoted string.
 
 The audit missed one path here: the sound banks' folder was `Path.Combine(archiveDir, @"base\sound\soundbanks")`, one folder named with backslashes on Linux. Now `Paths.Under`.
 

@@ -155,6 +155,17 @@ public sealed partial class BridgeApi
             var beside = Path.Combine(tools, name + ext);
             if (File.Exists(beside))
             {
+                if (!OperatingSystem.IsWindows())
+                {
+                    // An extension that unzips without the zip's permissions leaves these unrunnable
+                    // ("permission denied"), and only REDbridge itself would have been made executable.
+                    var mode = File.GetUnixFileMode(beside);
+                    const UnixFileMode exec = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+                    if ((mode & UnixFileMode.UserExecute) == 0)
+                    {
+                        try { File.SetUnixFileMode(beside, mode | exec); } catch (Exception e) when (e is UnauthorizedAccessException or IOException) { }
+                    }
+                }
                 return beside;
             }
             return OperatingSystem.IsWindows() ? null : (Environment.GetEnvironmentVariable("PATH") ?? "")
