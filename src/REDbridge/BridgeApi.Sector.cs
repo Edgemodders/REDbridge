@@ -207,6 +207,17 @@ public sealed partial class BridgeApi
 
         var errors = new List<string>();
         var warnings = new List<string>();
+        // removals and changes are sector.build's own parameters: inside the scene they would be dropped unseen.
+        using (var sceneDoc = JsonDocument.Parse(sceneText, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }))
+        {
+            foreach (var misplaced in new[] { "removals", "changes" })
+            {
+                if (sceneDoc.RootElement.ValueKind == JsonValueKind.Object && sceneDoc.RootElement.TryGetProperty(misplaced, out _))
+                {
+                    warnings.Add($"the scene holds \"{misplaced}\", which sector.build does not read there: pass {misplaced} beside the scene, as its own parameter");
+                }
+            }
+        }
         var asked = new List<SectorRemoval>();
         if (removals is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } r)
         {

@@ -22,6 +22,7 @@ How to keep it:
 ### Fixed
 
 - Requests sent to one bridge at the same moment, as several tools sharing REDcode's bridge do while a VS Code window loads, could fail with "Operations that change non-concurrent collections must have exclusive access" (issue #32: https://github.com/Edgemodders/REDbridge/issues/32). Requests now run one at a time, in the order they come, still on a thread with a large stack (#28). A long request such as `project.pack` now holds the others until it ends. `tools/concurrency-check.py` sends bursts of requests at once: before the fix, about one burst in five failed.
+- `sector.build` warns when a scene holds `removals` or `changes`: they are parameters of `sector.build` beside the scene, and inside it they were dropped without a word.
 
 ## 0.25.0 (2026-12-22)
 
