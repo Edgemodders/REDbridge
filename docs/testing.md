@@ -78,3 +78,18 @@ Both steps as expected. With steps 1, 2, 3, 5 and 6 of the second run, **RB5 has
 | 7 | Passed | Over 4 minutes no northbound car stopped or hit the railing, and nothing queued 20 minutes later; a car was on the old lane 5 m past the detour's end. The 1.5 m swing itself was not measured (thin traffic); the second run saw cars take the lane within half a metre of its line |
 
 Scene Test 3 comes out of the game at the next closing.
+
+## #36: a model over the game's particle mesh (EDGEfx's runs)
+
+The offline part is in the probe (`project.import layout=template over fx_curved_plane.mesh`). The in-game part is EDGEfx's own test, FX35, run by EDGEweb's script on 2026-12-30 (REDnode 0.107.0, game 2.51, REDbridge from main 719e366), one particle emitter per step:
+
+| Step | Mesh in the emitter | Drew? |
+|---|---|---|
+| 10 | EDGEfx's piece, imported with `layout: "template"` | No: its GLB had no vertex colour |
+| 12 | `fx_curved_plane.mesh`, byte for byte, at a new path | Yes |
+| 13 | `fx_curved_plane.mesh` exported by REDbridge and imported back with `layout: "template"` | Yes |
+| 14 | EDGEfx's triangle | No |
+| 15 | The triangle with a white vertex colour | Yes |
+| 18 | The white triangle without `layout: "template"` | Yes |
+
+So a particle mesh draws without the layout; what it needs is a vertex colour, since the import writes none as zeros, alpha 0. Since 9339633 the import warns about that in `mesh.warnings`. Still to run: EDGEfx's 20-piece burst that crashed before, retested at about 03:00 on 2026-12-31.
