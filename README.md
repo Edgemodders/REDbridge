@@ -88,7 +88,9 @@ A GLB or glTF becomes a `.mesh` only over an existing one: WolvenKit's importer 
 | Rig and bones | The template's bone set, grown from the GLB's skin when its joints carry rotations |
 | Garment support | Rebuilt from the GLB when garment-support data is in it |
 
-The result's `mesh` field reports the submesh count, the GLB's material names per submesh (the materials for EDGEmat to make), the mesh's material entries, its appearances and what was resized. WolvenKit's own GLB exports name their materials `Default`.
+The result's `mesh` field reports the submesh count, the GLB's material names per submesh (the materials for EDGEmat to make), the mesh's material entries, its appearances and what was resized. WolvenKit's own GLB exports name their materials `Default`. A GLB whose mesh has no name fails in WolvenKit's import with "Value cannot be null (Parameter 'input')": name it, as WolvenKit's own exports do (`submesh_00_LOD_1`).
+
+WolvenKit writes only the vertex streams the GLB carries, with its own layout: no layout hash and no render masks. Some of the game's shaders want more. The particle mesh `base\fx\meshes\fx_curved_plane.mesh` has a fifth stream (destruction indices and a paint value, all zeros in the game's own) that WolvenKit leaves out ([issue #36](https://github.com/Edgemodders/REDbridge/issues/36), for EDGEfx). With `layout: "template"`, `project.import` gives the imported mesh the template's vertex layout after WolvenKit's import: the template's streams in its order, each on a 16-byte boundary, the GLB's data copied into the streams it filled and zeros in the ones it did not, the template's layout hash and render masks, and the index data after the vertices at a 1024-byte boundary, as the game's particle mesh keeps it. Every vertex element the import wrote must be in the template's layout with the same size, or the import stops. The answer's `mesh.layout` says which streams were added (`streamsAdded`), the hash, slot mask and render masks written, and how many chunks. Checked against the file the game's particle mesh is; not yet seen in the game.
 
 ## Texture import
 

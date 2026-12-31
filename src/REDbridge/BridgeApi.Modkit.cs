@@ -84,7 +84,12 @@ public sealed partial class BridgeApi
         IReadOnlyList<MeshMaterialUse> Materials,
         IReadOnlyList<string> MeshMaterials,
         IReadOnlyList<string> Appearances,
-        IReadOnlyList<string> Adjusted);
+        IReadOnlyList<string> Adjusted)
+    {
+        /// <summary>With <c>layout: "template"</c>: the streams added and the layout copied from the template (#36).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public LayoutResult? Layout { get; init; }
+    }
 
     /// <summary>
     /// Exports a file under archiveDir (a project's source/archive) into rawDir (its source/raw), at
@@ -576,8 +581,12 @@ public sealed partial class BridgeApi
     /// </para>
     /// </summary>
     [JsonRpcMethod("project.import")]
-    public async Task<ModkitResult> Import(string file, string rawDir, string archiveDir, bool keep = true, string? template = null, JsonElement? texture = null, string? rig = null)
+    public async Task<ModkitResult> Import(string file, string rawDir, string archiveDir, bool keep = true, string? template = null, JsonElement? texture = null, string? rig = null, string? layout = null)
     {
+        if (layout is not null && layout != "template")
+        {
+            throw new ArgumentException("layout takes \"template\": keep the template's vertex layout (all its streams, its hash and render masks), as a particle mesh needs (#36)");
+        }
         var source = new FileInfo(file);
         if (!source.Exists)
         {
@@ -645,6 +654,12 @@ public sealed partial class BridgeApi
             // The importer only writes over an existing mesh when Keep is on.
             args.Get<GltfImportArgs>().Keep = true;
         }
+        else if (layout is not null)
+        {
+            throw new ArgumentException("layout applies to a model import (a .glb or .gltf) over a template mesh");
+        }
+        // The template's layout, read before the importer writes over it (#36).
+        var templateLayout = isModel && layout == "template" ? ReadTemplateLayout(meshTarget) : null;
 
         // WolvenKit reads the existing texture's setup itself only when it runs as its command line;
         // its app fills the import dialog from that file first. Do what the dialog does.
@@ -697,6 +712,10 @@ public sealed partial class BridgeApi
             RestoreTextureFlags(existing, kept);
         }
         var mesh = ok && isModel ? AfterMeshImport(source.FullName, meshTarget, fromTemplate, template) : null;
+        if (mesh is not null && templateLayout is not null)
+        {
+            mesh = mesh with { Layout = ApplyTemplateLayout(meshTarget, templateLayout) };
+        }
         var written = Changed(archiveDir, before);
         if (fromTemplate && !written.Contains(Path.ChangeExtension(relative, ".mesh"), StringComparer.OrdinalIgnoreCase))
         {

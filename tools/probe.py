@@ -803,6 +803,36 @@ def main():
     r = step("project.import, a .masklist whose layer is past 260 characters", lambda: b.call("project.import", file=os.path.join(deep, "deep_mask.masklist"), rawDir=raw, archiveDir=arc))
     assert r["ok"] and any(w.endswith("deep_mask.mlmask") for w in r["written"]), r
 
+    # project.import with layout "template" (issue #36, for EDGEfx): a model over the game's particle mesh takes its
+    # vertex layout, stream 4 included. The GLB's mesh needs a name: WolvenKit's import fails on a nameless one.
+    fx_project = os.path.join(out, "fx-project")
+    fresh_dir(fx_project)
+    raw, arc = os.path.join(fx_project, "source", "raw"), os.path.join(fx_project, "source", "archive")
+    os.makedirs(os.path.join(raw, "probe"), exist_ok=True)
+    rows = lambda rs: b"".join(struct.pack("<" + "f" * len(r_), *r_) for r_ in rs)
+    parts = [rows([(0, 0, 0), (0.2, 0, 0), (0, 0.2, 0.05)]), rows([(0, 0, 1)] * 3), rows([(1, 0, 0, 1)] * 3),
+             rows([(0, 0), (1, 0), (0, 1)]), rows([(1, 1, 1, 1)] * 3), struct.pack("<3H", 0, 1, 2) + b"\x00\x00"]
+    kinds = [("VEC3", 3), ("VEC3", 3), ("VEC4", 3), ("VEC2", 3), ("VEC4", 3), ("SCALAR", 3)]
+    views, accs, blob = [], [], b""
+    for i, (data, (typ, count)) in enumerate(zip(parts, kinds)):
+        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data) - (2 if typ == "SCALAR" else 0)})
+        acc = {"bufferView": i, "componentType": 5123 if typ == "SCALAR" else 5126, "count": count, "type": typ}
+        if i == 0:
+            acc["min"], acc["max"] = [0, 0, 0], [0.2, 0.2, 0.05]
+        accs.append(acc)
+        blob += data
+    gltf = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "submesh_00_LOD_1", "mesh": 0}],
+            "meshes": [{"name": "submesh_00_LOD_1", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TANGENT": 2, "TEXCOORD_0": 3, "COLOR_0": 4}, "indices": 5, "material": 0}]}],
+            "materials": [{"name": "default"}], "accessors": accs, "bufferViews": views, "buffers": [{"byteLength": len(blob)}]}
+    js = json.dumps(gltf).encode()
+    js += b" " * (-len(js) % 4)
+    body_ = struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(blob), 0x004E4942) + blob
+    with open(os.path.join(raw, "probe", "fx_piece.glb"), "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, 12 + len(body_)) + body_)
+    r = step("project.import layout=template over fx_curved_plane.mesh", lambda: b.call("project.import", file=os.path.join(raw, "probe", "fx_piece.glb"), rawDir=raw, archiveDir=arc, template=r"base\fx\meshes\fx_curved_plane.mesh", layout="template"))
+    lay = r["mesh"]["layout"]
+    assert r["ok"] and lay["streamsAdded"] == [4] and lay["slotMask"] == 159 and lay["hash"] == 130679184 and lay["baseRenderMask"] == 4131, r
+
     # project.export for animation (issue #14, REDcode's A2): a mesh on its rig, an entity in one appearance, root motion.
     anim_project = os.path.join(out, "anim-project")
     fresh_dir(anim_project)
