@@ -281,6 +281,7 @@ public sealed partial class BridgeApi
         var indices = new MemoryStream();
         var chunks = new List<rendChunk>();
         var tiles = (steps + 127) / 128;
+        Span<byte> v8 = stackalloc byte[8];
         double ax = 0, ay = 0, az = 0;
         for (var tj = 0; tj < tiles; tj++)
         {
@@ -316,7 +317,6 @@ public sealed partial class BridgeApi
                     vertices.WriteByte(0);
                 }
                 var vertexOffset = (uint)vertices.Length;
-                Span<byte> v8 = stackalloc byte[8];
                 for (var j = j0; j <= j1; j++)
                 {
                     for (var i = i0; i <= i1; i++)
