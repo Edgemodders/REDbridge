@@ -89,6 +89,10 @@ public sealed partial class BridgeApi
         /// <summary>With <c>layout: "template"</c>: the streams added and the layout copied from the template (#36).</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public LayoutResult? Layout { get; init; }
+
+        /// <summary>What may not draw as meant, such as a submesh with no vertex colour; left out when there is nothing.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<string>? Warnings { get; init; }
     }
 
     /// <summary>
@@ -860,7 +864,13 @@ public sealed partial class BridgeApi
             using var writer = new CR2WWriter(outFs) { LoggerService = _host.Log };
             writer.WriteFile(cr2w);
         }
-        return new MeshImport(fromTemplate, fromTemplate ? template : null, submeshes, uses, entries, appearances, adjusted);
+        // A submesh with no vertex colour gets a colour stream of zeros, alpha 0 included: a material that reads
+        // vertex colour, such as a particle material, then draws it fully transparent (found by EDGEfx, #36).
+        var warnings = model.LogicalNodes.Where(n => n.Mesh is not null).OrderBy(n => n.Name ?? "").Select((n, i) => (n, i))
+            .Where(x => x.n.Mesh.Primitives.FirstOrDefault() is { } p && p.GetVertexAccessor("COLOR_0") is null)
+            .Select(x => $"submesh {x.i} (node {x.n.Name}) has no vertex colour (COLOR_0): its colour stream is written as zeros, alpha 0, so a material that reads vertex colour, such as a particle material, draws it fully transparent. Give the GLB a white vertex colour where that matters (in Blender, a Color Attribute exported as COLOR_0).")
+            .ToList();
+        return new MeshImport(fromTemplate, fromTemplate ? template : null, submeshes, uses, entries, appearances, adjusted) { Warnings = warnings.Count > 0 ? warnings : null };
     }
 
     /// <summary>

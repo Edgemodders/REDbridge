@@ -832,6 +832,7 @@ def main():
     r = step("project.import layout=template over fx_curved_plane.mesh", lambda: b.call("project.import", file=os.path.join(raw, "probe", "fx_piece.glb"), rawDir=raw, archiveDir=arc, template=r"base\fx\meshes\fx_curved_plane.mesh", layout="template"))
     lay = r["mesh"]["layout"]
     assert r["ok"] and lay["streamsAdded"] == [4] and lay["slotMask"] == 159 and lay["hash"] == 130679184 and lay["baseRenderMask"] == 4131, r
+    assert "warnings" not in r["mesh"], r  # the GLB has a vertex colour: no warning
 
     # project.export for animation (issue #14, REDcode's A2): a mesh on its rig, an entity in one appearance, root motion.
     anim_project = os.path.join(out, "anim-project")
