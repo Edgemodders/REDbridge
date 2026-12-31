@@ -512,6 +512,19 @@ def main():
     tgeom = base64.b64decode(tcells[0]["heightfieldGeometry"]["Bytes"]) if tcells else b""
     print(f"   {len(tcells)} collision cells of {twant} expected; height field {tgeom[:8]}, {len(tgeom):,} bytes")
     assert len(tcells) == twant and tgeom[:8] == b"NXS\x01HFHF" and len(tgeom) == 86 + 264 * 264 * 4, "terrain cells"
+    # #34 step 2: the same ground with a surface: a mesh per cell on the game's terrain layout, its textures and mask.
+    tb3 = step("sector.build (terrain with a surface)", lambda: b.call("sector.build", project=terrain_project, scene={"format": 1, "name": "Probe Terrain", "objects": [
+        {"id": "ground", "kind": "terrain", "props": {"heights": "heights.png", "origin": [tox, toy], "spacing": tsp, "range": [tlo, thi], "surface": True}}]}))
+    troot = json.loads(b.call("cr2w.fileToJson", file=tb3["sector"])["json"])["Data"]["RootChunk"]
+    tmeshes = [n["Data"] for n in troot["nodes"] if n["Data"]["$type"] == "worldTerrainMeshNode"]
+    tarc = os.path.join(terrain_project, "source", "archive")
+    tm = json.loads(b.call("cr2w.fileToJson", file=os.path.join(tarc, tmeshes[0]["meshRef"]["DepotPath"]["$value"]))["json"])["Data"]["RootChunk"] if tmeshes else None
+    tlay = tm["renderResourceBlob"]["Data"]["header"]["renderChunkInfos"][0]["chunkVertices"]["vertexLayout"] if tm else {}
+    tvals = {list(v.keys())[-1]: v[list(v.keys())[-1]] for v in tm["preloadLocalMaterialInstances"][0]["Data"]["values"]} if tm else {}
+    tmask = json.loads(b.call("cr2w.fileToJson", file=os.path.join(tarc, tvals["MultilayerMask"]["DepotPath"]["$value"]))["json"])["Data"]["RootChunk"] if tvals else None
+    tlayers = tmask["renderResourceBlob"]["renderResourceBlobPC"]["Data"]["header"]["numLayers"] if tmask else 0
+    print(f"   {len(tmeshes)} surface meshes; layout {tlay.get('slotMask')}/{tlay.get('hash')}; mask layers {tlayers}")
+    assert tmeshes and tlay.get("slotMask") == 129 and tlay.get("hash") == 508862805 and tlayers == 16, "terrain surface"
 
     # traffic.lanes and traffic.build (step 8 of the NCWE review): the game's lanes read, and written back with one more.
     tfolder = "base\\worlds\\03_night_city\\sectors\\_generated\\traffic\\"

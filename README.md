@@ -165,7 +165,7 @@ Written as game 2.51 keeps its own: one cooked road node holding every road piec
 
 ### Terrain
 
-A `terrain` object bakes a ground shaped outside the game (issue #34, for EDGEmap and EDGEworld) as the game keeps its own ground's collision on 2.51: one terrain collision node per 128 m square of the world's 128 m grid that the ground touches, each a PhysX height field of 264 x 264 samples 0.5 m apart. The heights are read from the PNG between its samples, so a grid of 4 m comes out smooth. Places outside the grid are holes, so the ground stops where the grid does. This first step makes what V stands and walks on and cars drive on; the surface meshes (what is seen) and the far stand-in come next.
+A `terrain` object bakes a ground shaped outside the game (issue #34, for EDGEmap and EDGEworld) as the game keeps its own ground's collision on 2.51: one terrain collision node per 128 m square of the world's 128 m grid that the ground touches, each a PhysX height field of 264 x 264 samples 0.5 m apart. The heights are read from the PNG between its samples, so a grid of 4 m comes out smooth. Places outside the grid are holes, so the ground stops where the grid does. The collision is what V stands and walks on and cars drive on; `surface` adds what is seen (below); the far stand-in comes later.
 
 ```jsonc
 { "id": "ground", "kind": "terrain",
@@ -173,6 +173,15 @@ A `terrain` object bakes a ground shaped outside the game (issue #34, for EDGEma
 ```
 
 Checked on 2.51: one of the game's own terrain cells, written out as a PNG and baked again, comes back with the game's header and every sample within 1 mm, its node where the game's stands; the probe bakes a ground and reads it back. Seen in the game on 2.51 (2026-12-30, RB5's second run): V walked up a ramp of terrain collision that nothing draws, and rays hit it at the heights built. A cell is about 280 KB, so a scene holds at most 400 cells (about 2.5 km square). The height field's layout follows what NCWE-CE (by the Open//77 team, GPL-3.0-only, at commit fc1c9a5) documents.
+
+**The surface** (`props.surface`, step 2 of #34) is what is seen, made as game 2.51 makes its own ground (read from its terrain cell meshes under `base\worlds\03_night_city\sectors\_global\terrain\`): one `worldTerrainMeshNode` per 128 m cell with ground in it, and its mesh, a regular grid at the PNG's spacing (0.5 m at the finest) with positions only, on the game's terrain vertex layout. Its look is a local instance of the game's terrain material, `multilayered_terrain.mt`, with the game's 16-layer terrain setup, a colour texture, a normal texture worked out from the heights, and a layer mask. Each cell's UVs come from its positions and map its part of the three textures, which cover the whole grid and are written beside the meshes (`edgebuilder\<scene>\terrain\<id>\`) through WolvenKit's importers.
+
+| `surface` | Does |
+|---|---|
+| `true` | The setup's layer 0, `soil_sandy_01`, over the whole ground, in a neutral colour |
+| `{ "layers": [{ "layer": "grass_green_01", "weights": "grass.png" }], "color": "colour.png", "mlsetup": "..." }` | Each layer named (its name in the setup, or its index 1 to 15) shows where its greyscale PNG is white, over the base layer 0; `color` is a colour PNG over the whole grid; `mlsetup` a layer setup of your own in place of the game's |
+
+The layers: 0 `soil_sandy_01` (the base, which takes no weights), 1 `asphalt_old_01`, 2 `sand_loose_01`, 3 `mud_01`, 4 `sand_dry_cracked_01`, 5 `sand_compressed_01`, 6 `grass_green_01`, 7 `grass_dry_01`, 8 `asphalt_old_fractured_01`, 9 `gravel_01`, 10 `grass_scrub_01`, 11 `cliff_rock_01`, 12 `cliff_rock_02`, 13 `soil_rocky_01`, 14 `rock_debris_01`, 15 `trash_01`. A colour or weights PNG should be a multiple of 4 pixels on each side, as block compression needs. Checked offline on 2.51: every vertex lies on the ground within 0.02 cm, the layout, flags and mask are the game's, and each cell's UVs fall inside the textures. Not yet seen in the game; the texture's orientation and the normal texture's convention are unverified until then. The game keeps each cell's textures inside its mesh; REDbridge keeps one set per ground beside the meshes (unverified that the game draws it so).
 
 ### Traffic lanes
 

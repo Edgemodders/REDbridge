@@ -63,8 +63,9 @@ public sealed partial class BridgeApi
     private sealed record TerrainCellNode(worldTerrainCollisionNode Node, float[] Middle, Bounds Box);
 
     /// <summary>Reads a terrain object's grid and makes its cells; null with errors when it cannot.</summary>
-    private List<TerrainCellNode>? PlanTerrain(SceneObject o, string projectDir, List<string> errors, List<string> warnings, string label)
+    private List<TerrainCellNode>? PlanTerrain(SceneObject o, string projectDir, List<string> errors, List<string> warnings, string label, out TerrainSurfacePlan? surface)
     {
+        surface = null;
         var p = o.Props ?? [];
         var file = Prop(p, "heights", "");
         if (file.Length == 0)
@@ -86,14 +87,9 @@ public sealed partial class BridgeApi
             errors.Add($"{label}: a terrain needs origin [x, y] (its south-west corner), spacing (metres between samples) and range [low, high] (the heights that 0 and the PNG's top stand for)");
             return null;
         }
-        if (!Prop(p, "collision", true))
+        if (p.ContainsKey("farStandIn"))
         {
-            warnings.Add($"{label}: collision is false, and the surface and far stand-in are not made yet, so nothing is baked for it");
-            return [];
-        }
-        if (p.ContainsKey("surface") || p.ContainsKey("farStandIn"))
-        {
-            warnings.Add($"{label}: the surface meshes and the far stand-in are not made yet; only the collision is baked");
+            warnings.Add($"{label}: the far stand-in is not made yet");
         }
         HeightGrid grid;
         try
@@ -117,6 +113,24 @@ public sealed partial class BridgeApi
         {
             errors.Add($"{label}: the ground covers {cellCount:N0} cells of 128 m; at most 400 (about 2.5 km square) go into one scene");
             return null;
+        }
+        var withCollision = Prop(p, "collision", true);
+        var cellCoords = new List<(int, int)>();
+        for (var cy = cy0; cy <= cy1; cy++)
+        {
+            for (var cx = cx0; cx <= cx1; cx++)
+            {
+                cellCoords.Add((cx, cy));
+            }
+        }
+        surface = PlanTerrainSurface(o, grid, cellCoords, projectDir, errors, label);
+        if (!withCollision)
+        {
+            if (surface is null)
+            {
+                warnings.Add($"{label}: collision is false and there is no surface, so nothing is baked for it");
+            }
+            return [];
         }
         if (cellCount > 64)
         {

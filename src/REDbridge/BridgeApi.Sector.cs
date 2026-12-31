@@ -245,6 +245,7 @@ public sealed partial class BridgeApi
         var copies = new Dictionary<SceneObject, CopySource>(ReferenceEqualityComparer.Instance);
         var bends = new Dictionary<SceneObject, BendPlan>(ReferenceEqualityComparer.Instance);
         var terrains = new Dictionary<SceneObject, List<TerrainCellNode>>(ReferenceEqualityComparer.Instance);
+        var surfaces = new List<TerrainSurfacePlan>();
         var projectRoot = project.EndsWith(".cpmodproj", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(Path.GetFullPath(project))! : Path.GetFullPath(project);
         var seen = new Dictionary<string, RemovalSector>(StringComparer.OrdinalIgnoreCase);
         var gameLoaded = _host.GameDir is not null;
@@ -266,9 +267,13 @@ public sealed partial class BridgeApi
             {
                 errors.Add($"{label}: kind '{o.Kind}' is not mesh, entity, light, particle, effect, decal, occluder, collision, road, cable, terrain or copy");
             }
-            if (o.Kind == "terrain" && PlanTerrain(o, projectRoot, errors, warnings, label) is { } cells)
+            if (o.Kind == "terrain" && PlanTerrain(o, projectRoot, errors, warnings, label, out var surface) is { } cells)
             {
                 terrains[o] = cells;
+                if (surface is not null)
+                {
+                    surfaces.Add(surface);
+                }
             }
             if (IsBendKind(o.Kind) && PlanBend(o, mods, gameLoaded || !mods.IsEmpty, errors, label) is { } plan)
             {
@@ -485,6 +490,22 @@ public sealed partial class BridgeApi
                 {
                     sector.Nodes.Add(new CHandle<worldNode>(cell.Node));
                     var entry = TerrainEntry(cell, sector.Nodes.Count - 1, o.Streaming?.Primary);
+                    nodeData.Add(entry);
+                    largestRange = Math.Max(largestRange, entry.StreamingDistance);
+                    for (var k = 0; k < 3; k++)
+                    {
+                        boxMin[k] = Math.Min(boxMin[k], cell.Box.Min[k]);
+                        boxMax[k] = Math.Max(boxMax[k], cell.Box.Max[k]);
+                    }
+                }
+            }
+            // A terrain's surface: its textures and one mesh per cell written into the project, a node each (#34 step 2).
+            foreach (var plan in surfaces)
+            {
+                foreach (var cell in BakeTerrainSurface(plan, projectRoot, relFolder, warnings))
+                {
+                    sector.Nodes.Add(new CHandle<worldNode>(cell.Node));
+                    var entry = TerrainSurfaceEntry(cell, sector.Nodes.Count - 1);
                     nodeData.Add(entry);
                     largestRange = Math.Max(largestRange, entry.StreamingDistance);
                     for (var k = 0; k < 3; k++)
