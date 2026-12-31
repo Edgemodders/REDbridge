@@ -579,6 +579,11 @@ public sealed partial class BridgeApi
     /// field is optional and the rest come from the group's defaults (issue #8). Without it, a new
     /// texture gets WolvenKit's plain defaults, as before.
     /// </para>
+    /// <para>
+    /// <paramref name="layout"/> "template", for a model import over a template mesh, gives the result the
+    /// template's whole vertex layout after WolvenKit's import: its streams (zeros where the GLB gave
+    /// nothing), layout hash and render masks, as the game's particle mesh needs (issue #36).
+    /// </para>
     /// </summary>
     [JsonRpcMethod("project.import")]
     public async Task<ModkitResult> Import(string file, string rawDir, string archiveDir, bool keep = true, string? template = null, JsonElement? texture = null, string? rig = null, string? layout = null)
