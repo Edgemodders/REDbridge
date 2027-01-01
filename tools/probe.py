@@ -726,6 +726,12 @@ def main():
     light_src = src_root["nodes"][in_b["worldStaticLightNode"]["node"]]["Data"]
     light_out = out_root["nodes"][3]["Data"]
     assert json.dumps(light_src, sort_keys=True) == json.dumps(light_out, sort_keys=True), "the copied light differs from the game's"
+    # #38: the copied entity's instance data keeps its part numbers (CruidDict), which the game matches to the template.
+    cruid = lambda n: ((((n.get("instanceData") or {}).get("Data") or {}).get("buffer") or {}).get("Data") or {}).get("CruidDict")
+    ent_src = src_root["nodes"][in_b["worldEntityNode"]["node"]]["Data"]
+    ent_out = out_root["nodes"][5]["Data"]
+    print(f"   the copied entity's part numbers: {cruid(ent_src)} -> {cruid(ent_out)}")
+    assert cruid(ent_out) == cruid(ent_src), "the copied entity's CruidDict differs from the game's (#38)"
     bad_copies = [
         {"id": "c", "kind": "copy", "from": {"sector": ed_sec, "index": in_a["worldCookedCollisionNode"]["index"], "kind": "cookedCollisionNode"}, "transform": {}},
         {"id": "i", "kind": "copy", "from": {"sector": ed_sec, "index": in_a["worldInstancedMeshNode"]["index"], "kind": "instancedMeshNode"}, "transform": {}},

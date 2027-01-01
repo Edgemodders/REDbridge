@@ -12,6 +12,10 @@ How to keep it:
 
 ## Unreleased
 
+### Fixed
+
+- A copied entity keeps its instance data's part numbers (issue #38: https://github.com/Edgemodders/REDbridge/issues/38, from REDcode). `sector.build` gave every part of a copy a new random number, and the game, which matches each part to a component of the entity's template by that number, then ignored what the sector said of them: a light's strength and colour, a mesh's look, the ad on a screen. WolvenKit's copy of the instance data leaves the numbers behind; REDbridge now puts them back.
+
 ## 0.26.0 (2026-12-31)
 
 ### New

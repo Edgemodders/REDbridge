@@ -202,6 +202,7 @@ public sealed partial class BridgeApi
             case worldEntityNode ent:
             {
                 var copy = (worldEntityNode)ent.DeepCopy();
+                KeepPartNumbers(ent, copy);
                 if (copy.InstanceData?.Chunk is not null)
                 {
                     warnings.Add($"{label}: the entity keeps its original's instance data (a device's or door's own settings); whether a copied device works in the game is unverified");
@@ -226,5 +227,29 @@ public sealed partial class BridgeApi
                 errors.Add($"{label}: a {kind} is not copied; copies are made of meshes (plain, cooked, instanced, destructible), entities, lights, sound emitters, particles, effects, decals and occluders");
                 return null;
         }
+    }
+
+    /// <summary>
+    /// Keeps the part numbers (CRUIDs) of a copied entity's instance data (#38). WolvenKit's package copy makes new
+    /// chunks but leaves the table that gives each chunk its number behind, so the writer gave every chunk a new random
+    /// one, and the game, which matches each chunk to a component of the template by that number, ignored them all.
+    /// </summary>
+    private static void KeepPartNumbers(worldEntityNode original, worldEntityNode copy)
+    {
+        if (original.InstanceData?.Chunk?.Buffer?.Data is not WolvenKit.RED4.Archive.Buffer.RedPackage from
+            || copy.InstanceData?.Chunk?.Buffer?.Data is not WolvenKit.RED4.Archive.Buffer.RedPackage to
+            || from.Chunks.Count != to.Chunks.Count)
+        {
+            return;
+        }
+        to.ChunkDictionary.Clear();
+        for (var i = 0; i < from.Chunks.Count; i++)
+        {
+            if (from.ChunkDictionary.TryGetValue(from.Chunks[i], out var cruid))
+            {
+                to.ChunkDictionary[to.Chunks[i]] = cruid;
+            }
+        }
+        to.CruidIndex = from.CruidIndex;
     }
 }
