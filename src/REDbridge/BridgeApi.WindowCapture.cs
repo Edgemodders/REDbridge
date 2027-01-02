@@ -170,7 +170,10 @@ public sealed partial class BridgeApi
             _session = _pool.CreateCaptureSession(_item);
             try
             {
-                _session.IsCursorCaptureEnabled = false;
+                if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+                {
+                    _session.IsCursorCaptureEnabled = false;
+                }
             }
             catch (Exception e) when (e is COMException or InvalidCastException or NotSupportedException)
             {
