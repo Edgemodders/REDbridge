@@ -10,8 +10,10 @@ REDbridge's tests: the scripts in `tools/` that need no game, and the tests run 
 | `tools/concurrency-check.py` | Bursts of requests sent at once are all answered with no error (#32) | `python -I tools/concurrency-check.py src/REDbridge/bin/Release/net10.0/REDbridge.exe "<Cyberpunk 2077 folder>"` |
 | `tools/mask-check.py` | A masklist of three layer sizes imports with every layer at the largest size (#29) | `python -I tools/mask-check.py <REDbridge.exe> <a new scratch folder>` |
 | `tools/keys-check.mjs` | The key store, both ways against REDnode's `keys.mjs` (K4a) | `node tools/keys-check.mjs <REDbridge.exe>` |
-| `tools/window-check.mjs` | `window.*` against two Electron stand-ins (#22, #26) | `node tools/window-check.mjs <REDbridge.exe> <electron.exe>` |
+| `tools/window-check.mjs` | `window.*` against two Electron stand-ins (#22, #26, #37: in front at dock, back in place at undock). Its two windows show on screen for about 10 seconds and it presses two key chords: run it when nobody is using the desktop | `node tools/window-check.mjs <REDbridge.exe> <electron.exe>` |
 | `tools/deep-json-check.py` | Deep files convert to JSON on the big stack (#28) | `python -I tools/deep-json-check.py <REDbridge.exe> <a scratch out folder> [rounds]` |
+| `tools/surface-check.py` | A terrain's surface (#34 step 2): meshes on the game's terrain layout, every vertex on the ground, the material's textures written, the UVs inside them, a 16-layer mask, layer 0 refused | `python -I tools/surface-check.py <REDbridge.exe> "<game folder>" <a new scratch folder>` |
+| `tools/cruid-check.py` | A copied entity keeps its instance data's part numbers, CruidDict (#38) | `python -I tools/cruid-check.py <REDbridge.exe> "<game folder>" <a new scratch folder>` |
 
 The game folder, its `Cyberpunk 2077.bak` copy and EDGEdeck's library are only ever places these scripts read. A script empties only a folder it made, marked `.redbridge-scratch` (`tools/safe_dirs.py`, `tools/safe-dirs.mjs`).
 
@@ -93,3 +95,23 @@ The offline part is in the probe (`project.import layout=template over fx_curved
 | 18 | The white triangle without `layout: "template"` | Yes |
 
 So a particle mesh draws without the layout; what it needs is a vertex colour, since the import writes none as zeros, alpha 0. Since 9339633 the import warns about that in `mesh.warnings`. Still to run: EDGEfx's 20-piece burst that crashed before, retested at about 03:00 on 2026-12-31.
+
+## #37: the docked window in front, and back in place (REDcode's check with the real game)
+
+Offline: `tools/window-check.mjs` passes (main 4843039). With the real game, REDcode's Game view on a build of REDbridge from main (4843039 or later, or 0.27.0):
+
+| Step | Do | Should see |
+|---|---|---|
+| 1 | Start the game in windowed mode, then click VS Code so the game is behind it. Note where the game window is | The game window is behind VS Code |
+| 2 | Open REDcode's Game view (Run Game in Tab), with REDcode's own bring-to-front call taken out | The game shows in the tab at once, not a black tab; VS Code keeps the focus |
+| 3 | Close the Game view tab (undock) | The game window goes back to where it was in step 1, at its size, and the answer's `restored` is `place and size` |
+| 4 | Dock again, change the game's resolution in its settings, then undock | The window goes back to step 1's top-left corner at its new size, on screen; `restored` starts with `place (` |
+
+## #38: a copy keeps its parts' numbers (REDcode's check in the game)
+
+Offline: `tools/cruid-check.py` and the probe pass (main 3b03ffa). In the game, REDcode's Ad Editor on a build from main (3b03ffa or later, or 0.27.0):
+
+| Step | Do | Should see |
+|---|---|---|
+| 1 | Copy a street stand with an ad through `sector.build` (`kind: "copy"`), with REDcode's ad named in its instance data, without REDcode putting the part numbers back by hand | The copy's `CruidDict` is the original's (`cr2w.fileToJson`) |
+| 2 | Pack the project, deploy it, and look at the copy in the game | The copy shows REDcode's ad, not its template's |
