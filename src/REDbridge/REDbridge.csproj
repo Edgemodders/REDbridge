@@ -2,13 +2,11 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- A Windows target for window.capture (#35, Windows.Graphics.Capture); it still builds on Linux, and the output
-         stays in bin\<Configuration>\net10.0, the folder the workflows, REDcode and the docs name. -->
-    <TargetFramework>net10.0-windows10.0.22000.0</TargetFramework>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <OutputPath>bin\$(Configuration)\net10.0\</OutputPath>
+    <!-- Plain net10.0, not a Windows target: with one, three packages (Visual Studio's threading library, NAudio's
+         WinForms part, System.Reactive) add the Windows Desktop runtime to the app's needs, and REDbridge would not
+         start where only the base .NET is installed (found by EDGEspace, 2027-01-02). window.capture (#35) reaches
+         Windows.Graphics.Capture through the Windows SDK's projection assemblies, referenced below. -->
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>REDbridge</RootNamespace>
@@ -42,6 +40,22 @@
          in the app's deps.json and texture conversion fails to load it. A direct reference lists it. -->
     <Reference Include="DirectXTexNet">
       <HintPath>$(NuGetPackageRoot)wolvenkit.common\$(WolvenKitVersion)\contentFiles\any\any\DirectXTexNet.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <!-- window.capture (#35): the Windows SDK's projections of the WinRT APIs (Windows.Graphics.Capture, imaging,
+       streams) and CsWinRT's runtime, from the SDK's projection pack, downloaded and referenced as plain assemblies so
+       the app stays a plain net10.0 one. They are loaded only when window.capture runs, on Windows. -->
+  <PropertyGroup>
+    <WindowsSdkProjections>10.0.22000.57</WindowsSdkProjections>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.Windows.SDK.NET.Ref" Version="[$(WindowsSdkProjections)]" />
+    <Reference Include="Microsoft.Windows.SDK.NET">
+      <HintPath>$(NuGetPackageRoot)microsoft.windows.sdk.net.ref\$(WindowsSdkProjections)\lib\net8.0\Microsoft.Windows.SDK.NET.dll</HintPath>
+    </Reference>
+    <Reference Include="WinRT.Runtime">
+      <HintPath>$(NuGetPackageRoot)microsoft.windows.sdk.net.ref\$(WindowsSdkProjections)\lib\net8.0\WinRT.Runtime.dll</HintPath>
     </Reference>
   </ItemGroup>
 

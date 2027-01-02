@@ -97,6 +97,12 @@ The offline part is in the probe (`project.import layout=template over fx_curved
 
 So a particle mesh draws without the layout; what it needs is a vertex colour, since the import writes none as zeros, alpha 0. Since 9339633 the import warns about that in `mesh.warnings`. Still to run: EDGEfx's 20-piece burst that crashed before, retested at about 03:00 on 2026-12-31.
 
+## EDGEweb's runs
+
+| When | Commit | What | Result |
+|---|---|---|---|
+| 2027-01-01 night | 894b1b6, built from source in a scratch worktree | `tools/cruid-check.py`, `tools/surface-check.py`, `tools/probe.py`, against the game's files read only | All passed. `window-check.mjs` and `capture-check.mjs` not run: they need someone at the desktop |
+
 ## #37: the docked window in front, and back in place (REDcode's check with the real game)
 
 Offline: `tools/window-check.mjs` passes (main 4843039). With the real game, REDcode's Game view on a build of REDbridge from main (4843039 or later, or 0.27.0):

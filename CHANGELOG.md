@@ -23,7 +23,7 @@ How to keep it:
 
 ### Other
 
-- REDbridge is built for Windows' own target (`net10.0-windows10.0.22000.0`, running on Windows 10 1809 and later), which `window.capture` needs. The build folder stays `bin\Release\net10.0`, and the download is about 25 MB larger (Windows' API projections).
+- The download carries the Windows SDK's API projections for `window.capture` (about 25 MB, loaded only when it runs); REDbridge stays a plain .NET 10 app that needs only the base .NET runtime.
 
 ## 0.26.0 (2026-12-31)
 
