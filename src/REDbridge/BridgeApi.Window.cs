@@ -35,10 +35,15 @@ public sealed partial class BridgeApi
     /// </summary>
     public sealed record WinInset(int Left = 0, int Top = 0, int Right = 0, int Bottom = 0);
 
-    /// <summary>What <c>window.state</c> answers. <c>Hung</c>: the window does not answer Windows (IsHungAppWindow); its owner is cleared meanwhile.</summary>
+    /// <summary>
+    /// What <c>window.state</c> answers. <c>Hung</c>: the window does not answer Windows (IsHungAppWindow); its owner is
+    /// cleared meanwhile. <c>Before</c>: the window's place and size before it was first docked (#37), which undocking
+    /// puts back; <c>Restored</c>, after undocking: what was put back (<c>place and size</c>, <c>place</c> when the
+    /// window's size changed while docked, or why nothing was).
+    /// </summary>
     public sealed record WindowDockState(bool Docked, string? Class, long Hwnd, long Owner, string? Webview, WinRect? WebviewRect,
         WinRect? WindowRect, bool Shown, bool Focused, string? ReleaseKey, bool ReleaseKeyRegistered, string? Ended,
-        WinInset? Inset = null, bool Hung = false);
+        WinInset? Inset = null, bool Hung = false, WinRect? Before = null, string? Restored = null);
 
     private WindowDocker? _docker;
     private readonly object _dockLock = new();
@@ -110,11 +115,18 @@ public sealed partial class BridgeApi
     /// window: the UI Automation Document element whose name is <paramref name="webview"/> (the page's
     /// <c>&lt;title&gt;</c>). <paramref name="releaseKey"/> (Ctrl+Alt+Backspace by default, or e.g.
     /// "Pause") frees the pointer and gives the focus to the owner. <paramref name="inset"/> leaves real
-    /// pixels of the webview free on each side. A window already docked is undocked first.
+    /// pixels of the webview free on each side. A window already docked is undocked first, and the new dock keeps the
+    /// first one's place (#37). The window is put in front of its owner without taking the focus. <paramref name="place"/>
+    /// (<c>{ x, y, width, height }</c>, real pixels of its whole window) is the place to put it back at undock, for a
+    /// client carrying it over from a REDbridge that stopped while docked; without it, the window's place now.
     /// </summary>
     [JsonRpcMethod("window.dock")]
-    public WindowDockState WindowDock(string @class, OwnerSpec owner, string webview, string? releaseKey = null, int? pid = null, WinInset? inset = null)
+    public WindowDockState WindowDock(string @class, OwnerSpec owner, string webview, string? releaseKey = null, int? pid = null, WinInset? inset = null, WinRect? place = null)
     {
+        if (place is { Width: <= 0 } or { Height: <= 0 })
+        {
+            throw new ArgumentException("place: { x, y, width, height } with a width and height of 1 or more");
+        }
         RequireWindows();
         if (string.IsNullOrWhiteSpace(webview))
         {
@@ -143,8 +155,13 @@ public sealed partial class BridgeApi
         WindowDocker docker;
         lock (_dockLock)
         {
-            _docker?.Stop();
-            docker = _docker = new WindowDocker(_host, @class, game, ownerHwnd, webview, key, inset);
+            // A dock over a dock of the same window keeps the first one's place, taken before any docking.
+            if (place is null && _docker is { } old && old.Game == game)
+            {
+                place = old.Before;
+            }
+            _docker?.Stop(restore: false);
+            docker = _docker = new WindowDocker(_host, @class, game, ownerHwnd, webview, key, inset, place);
         }
         docker.Start();
         docker.WaitFirstTick(TimeSpan.FromSeconds(3));
@@ -294,7 +311,27 @@ public sealed partial class BridgeApi
         /// <summary>Clears the region now and sets it again after <paramref name="holdMs"/> (window.reclip).</summary>
         public void Reclip(int holdMs) => Interlocked.Exchange(ref _reclipUntil, Environment.TickCount64 + holdMs);
 
-        public WindowDocker(BridgeHost host, string cls, IntPtr game, IntPtr owner, string webview, HotKey key, WinInset inset)
+        // #37: the window's whole place and client size before docking, put back at undock; what was put back.
+        private readonly WinRect? _given;
+        private WinRect? _before;
+        private (int W, int H)? _beforeClient;
+        private string? _restored;
+        private volatile bool _restore = true;
+
+        public IntPtr Game => _game;
+
+        public WinRect? Before
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _before;
+                }
+            }
+        }
+
+        public WindowDocker(BridgeHost host, string cls, IntPtr game, IntPtr owner, string webview, HotKey key, WinInset inset, WinRect? place = null)
         {
             _host = host;
             _class = cls;
@@ -304,6 +341,82 @@ public sealed partial class BridgeApi
             _key = key;
             _inset = inset;
             _gamePid = Win.PidOf(game);
+            _given = place;
+        }
+
+        // The place to put back: a minimised window's normal place, since a minimised one has none worth keeping.
+        private void KeepPlace()
+        {
+            var p = new Win.Placement { Length = Marshal.SizeOf<Win.Placement>() };
+            Win.Rect r;
+            if (Win.IsIconic(_game) && Win.GetWindowPlacement(_game, ref p))
+            {
+                r = p.Normal;
+            }
+            else
+            {
+                Win.GetWindowRect(_game, out r);
+            }
+            Win.GetClientRect(_game, out var client);
+            lock (_stateLock)
+            {
+                _before = _given ?? new WinRect(r.L, r.T, r.R - r.L, r.B - r.T);
+                _beforeClient = Win.IsIconic(_game) ? null : (client.R, client.B);
+            }
+        }
+
+        // Puts the window back where it was before docking (#37). When its client size changed while docked (the game
+        // changed its mode or resolution), only its top-left corner goes back, so it is not left where the tab was.
+        private void PutPlaceBack()
+        {
+            WinRect? before;
+            (int W, int H)? beforeClient;
+            lock (_stateLock)
+            {
+                before = _before;
+                beforeClient = _beforeClient;
+            }
+            string done;
+            if (!_restore)
+            {
+                done = "kept for the next dock";
+            }
+            else if (before is null)
+            {
+                done = "nothing: no place was kept";
+            }
+            else if (Win.IsIconic(_game))
+            {
+                done = "nothing: the window is minimised";
+            }
+            else
+            {
+                Win.GetClientRect(_game, out var client);
+                Win.GetWindowRect(_game, out var now);
+                var sameSize = beforeClient is { } bc && bc.W == client.R && bc.H == client.B;
+                int w = sameSize ? before.Width : now.R - now.L, h = sameSize ? before.Height : now.B - now.T;
+                var (x, y) = OnAMonitor(before.X, before.Y, w, h);
+                Win.SetWindowPos(_game, IntPtr.Zero, x, y, w, h, 0x0010 | 0x0004 | (sameSize ? 0u : 0x0001u) /* NOACTIVATE | NOZORDER | NOSIZE */);
+                done = sameSize ? "place and size" : "place (the window's size changed while docked, so it keeps its size)";
+            }
+            lock (_stateLock)
+            {
+                _restored = done;
+            }
+            _host.Log.Info($"window: put back: {done}");
+        }
+
+        // Keeps at least the top-left 100 x 100 pixels of a window on a monitor's work area.
+        private static (int X, int Y) OnAMonitor(int x, int y, int w, int h)
+        {
+            var r = new Win.Rect { L = x, T = y, R = x + w, B = y + h };
+            var info = new Win.MonitorInfo { Size = Marshal.SizeOf<Win.MonitorInfo>() };
+            if (!Win.GetMonitorInfoW(Win.MonitorFromRect(ref r, 2 /* MONITOR_DEFAULTTONEAREST */), ref info))
+            {
+                return (x, y);
+            }
+            var a = info.Work;
+            return (Math.Clamp(x, a.L, Math.Max(a.L, a.R - 100)), Math.Clamp(y, a.T, Math.Max(a.T, a.B - 100)));
         }
 
         public void Start()
@@ -315,8 +428,9 @@ public sealed partial class BridgeApi
 
         public void WaitFirstTick(TimeSpan timeout) => _firstTick.Wait(timeout);
 
-        public void Stop()
+        public void Stop(bool restore = true)
         {
+            _restore = restore;
             _stop.Set();
             if (_thread is not null && _thread != Thread.CurrentThread)
             {
@@ -329,7 +443,7 @@ public sealed partial class BridgeApi
             lock (_stateLock)
             {
                 return new WindowDockState(_ended is null && _thread is { IsAlive: true }, _class, _game, _owner, _webview, _webviewRect,
-                    _windowRect, _shown, _focused, _key.Text, _keyRegistered, _ended, _inset, _hung);
+                    _windowRect, _shown, _focused, _key.Text, _keyRegistered, _ended, _inset, _hung, _before, _restored);
             }
         }
 
@@ -360,7 +474,14 @@ public sealed partial class BridgeApi
             _host.Log.Info(_keyRegistered
                 ? $"window: docking the {_class} window on '{_webview}', release key {_key.Text}"
                 : $"window: docking the {_class} window on '{_webview}'; the release key {_key.Text} is taken by another program (error {Marshal.GetLastWin32Error()})");
+            KeepPlace();
             Win.SetWindowLongPtr(_game, Win.GwlpHwndParent, _owner);
+            // In front of its owner, without the focus (#37): a game that ran behind VS Code stayed behind it, a black tab.
+            if (Win.IsIconic(_game))
+            {
+                Win.ShowWindow(_game, 4 /* SW_SHOWNOACTIVATE */);
+            }
+            Win.SetWindowPos(_game, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
 
             var handles = new[] { _stop.SafeWaitHandle.DangerousGetHandle() };
             try
@@ -418,6 +539,7 @@ public sealed partial class BridgeApi
                     {
                         Win.SetWindowRgn(_game, IntPtr.Zero, true);
                         PutFrameBack();
+                        PutPlaceBack();
                     }
                 }
                 lock (_stateLock)
@@ -835,6 +957,16 @@ public sealed partial class BridgeApi
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr h, ref Placement p);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromRect(ref Rect r, uint flags);
+        [DllImport("user32.dll")] public static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfo info);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Placement { public int Length, Flags, ShowCmd; public int MinX, MinY, MaxX, MaxY; public Rect Normal; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
         [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect r);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);

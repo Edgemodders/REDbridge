@@ -86,6 +86,15 @@ const framedClient = found && { w: found.clientWidth, h: found.clientHeight };
 ok(found && (BigInt(found.style) & 0xC00000n) !== 0n, 'the target starts framed', found?.style);
 ok((await b.call('window.find', { class: 'NoSuchClass_rb22' })).result === null, 'window.find of a missing class answers null');
 
+const predock = found.rect; // #37: where undocking puts it back
+// #37: the target sent to the bottom before docking; docking puts it in front of its owner.
+const ownerWin = (await b.call('window.find', { class: 'Chrome_WidgetWin_1', pid: owner.pid })).result;
+const zOrder = (hwnds) => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Name Z -Namespace X -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetWindow(System.IntPtr h, uint c); [DllImport("user32.dll")] public static extern System.IntPtr GetTopWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h, System.IntPtr a, int x, int y, int cx, int cy, uint f);'; ${hwnds.lower ? `[X.Z]::SetWindowPos([IntPtr]${hwnds.lower}, [IntPtr]1, 0, 0, 0, 0, 0x13) | Out-Null;` : ''} $h = [X.Z]::GetTopWindow([IntPtr]::Zero); $i = 0; $o = @{}; while ($h -ne [IntPtr]::Zero) { $o[[string]$h.ToInt64()] = $i; $i++; $h = [X.Z]::GetWindow($h, 2) }; "$($o['${hwnds.a}']) $($o['${hwnds.b}'])"`]).toString().trim().split(' ').map(Number);
+if (ownerWin) {
+  const [t0, o0] = zOrder({ lower: found.hwnd, a: found.hwnd, b: ownerWin.hwnd });
+  ok(o0 < t0, 'before docking, the target is behind its owner', `z target ${t0}, owner ${o0}`);
+}
+
 const bad = await b.call('window.dock', { class: cls, pid: target.pid, owner: { pid: owner.pid, title: 'rb22-owner' }, webview: 'rb22-webview', releaseKey: 'Ctrl+Hyper+Q' });
 ok(bad.error && /not a key/.test(bad.error.message), 'a bad release key is refused', bad.error?.message);
 
@@ -100,6 +109,11 @@ ok(s.webviewRect && s.webviewRect.width > 800, 'the webview is found by UI Autom
 ok(found && (BigInt(found.style) & 0xC00000n) === 0n && (BigInt(found.style) & 0x80000000n) !== 0n, 'the frame is off (a popup)', found?.style);
 ok(found && found.rect.width === framedClient.w && found.rect.height === framedClient.h, 'the window keeps its client size', `${found?.rect.width}x${found?.rect.height} vs ${framedClient?.w}x${framedClient?.h}`);
 ok(found && found.owner !== 0, 'the window is owned', String(found?.owner));
+ok(s.before && s.before.x === predock.x && s.before.y === predock.y && s.before.width === predock.width, 'the answer keeps the place before docking (#37)', `${JSON.stringify(s.before)} vs ${JSON.stringify(predock)}`);
+if (ownerWin && found) {
+  const [t1, o1] = zOrder({ a: found.hwnd, b: ownerWin.hwnd });
+  ok(t1 < o1, 'docking puts the target in front of its owner (#37)', `z target ${t1}, owner ${o1}`);
+}
 if (!s.webviewRect || !found) {
   // Every check below places the window against the webview. On the dev PC, UI Automation now and
   // then sees no Chromium document at all (VS Code's own included), so say so instead of falling
@@ -174,15 +188,24 @@ const after = (await b.call('window.find', { class: cls, pid: target.pid })).res
 ok(after.owner === 0, 'owner cleared');
 // The client size it had docked (the #26 step above resized it, and Electron's scaled units may bring it back a pixel off).
 ok((BigInt(after.style) & 0xC00000n) !== 0n && after.clientWidth === at.clientWidth && after.clientHeight === at.clientHeight, 'the frame is back, with the same client size', `${after.style} ${after.clientWidth}x${after.clientHeight} vs ${at.clientWidth}x${at.clientHeight}`);
-ok(after.rect.x <= at.rect.x && after.rect.y <= at.rect.y && after.rect.x + after.rect.width >= at.rect.x + at.rect.width, 'the frame goes round where the window was', `${JSON.stringify(after.rect)} round ${JSON.stringify(at.rect)}`);
+// #37: back where it was before docking (its size too when its client size is the same as then).
+ok(after.rect.x === predock.x && after.rect.y === predock.y, 'undocking puts the window back where it was before docking (#37)', `${JSON.stringify(after.rect)} vs ${JSON.stringify(predock)}`);
+ok(/^place/.test(und?.restored ?? ''), 'the answer says what was put back', JSON.stringify(und?.restored));
+if (/^place and size/.test(und?.restored ?? '')) {
+  ok(after.rect.width === predock.width && after.rect.height === predock.height, 'and its size', `${after.rect.width}x${after.rect.height} vs ${predock.width}x${predock.height}`);
+}
 
 // Dock again with an inset at the bottom: centred in the webview less the inset.
 const inset = { bottom: 120 };
 const badInset = await b.call('window.dock', { class: cls, pid: target.pid, owner: { pid: owner.pid, title: 'rb22-owner' }, webview: 'rb22-webview', inset: { left: -1 } });
 ok(badInset.error && /inset/.test(badInset.error.message), 'a negative inset is refused', badInset.error?.message);
-await b.call('window.dock', { class: cls, pid: target.pid, owner: { pid: owner.pid, title: 'rb22-owner' }, webview: 'rb22-webview', inset });
+const badPlace = await b.call('window.dock', { class: cls, pid: target.pid, owner: { pid: owner.pid, title: 'rb22-owner' }, webview: 'rb22-webview', place: { x: 0, y: 0, width: 0, height: 10 } });
+ok(badPlace.error && /place/.test(badPlace.error.message), 'a place with no width is refused (#37)', badPlace.error?.message);
+const given = { x: 140, y: 160, width: predock.width, height: predock.height };
+await b.call('window.dock', { class: cls, pid: target.pid, owner: { pid: owner.pid, title: 'rb22-owner' }, webview: 'rb22-webview', inset, place: given });
 await sleep(400);
 s = (await b.call('window.state')).result;
+ok(s.before && s.before.x === 140 && s.before.y === 160, 'a given place is the one kept (#37)', JSON.stringify(s.before));
 found = (await b.call('window.find', { class: cls, pid: target.pid })).result;
 const iy = s.webviewRect.y + Math.floor((s.webviewRect.height - 120 - found.rect.height) / 2);
 ok(s.inset?.bottom === 120 && Math.abs(found.rect.y - iy) <= 1, 'centred above the inset', `y ${found.rect.y} vs ${iy}, inset ${JSON.stringify(s.inset)}`);
