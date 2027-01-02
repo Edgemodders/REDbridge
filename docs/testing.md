@@ -12,6 +12,7 @@ REDbridge's tests: the scripts in `tools/` that need no game, and the tests run 
 | `tools/keys-check.mjs` | The key store, both ways against REDnode's `keys.mjs` (K4a) | `node tools/keys-check.mjs <REDbridge.exe>` |
 | `tools/window-check.mjs` | `window.*` against two Electron stand-ins (#22, #26, #37: in front at dock, back in place at undock). Its two windows show on screen for about 10 seconds and it presses two key chords: run it when nobody is using the desktop | `node tools/window-check.mjs <REDbridge.exe> <electron.exe>` |
 | `tools/deep-json-check.py` | Deep files convert to JSON on the big stack (#28) | `python -I tools/deep-json-check.py <REDbridge.exe> <a scratch out folder> [rounds]` |
+| `tools/capture-check.mjs` | `window.capture` against an Electron stand-in whose page moves (#35): pictures at the rate asked, JPEGs no wider than `maxWidth`, a resize followed, the stop, and the window closing. Its window shows for about 20 seconds | `node tools/capture-check.mjs <REDbridge.exe> <electron.exe>` |
 | `tools/surface-check.py` | A terrain's surface (#34 step 2): meshes on the game's terrain layout, every vertex on the ground, the material's textures written, the UVs inside them, a 16-layer mask, layer 0 refused | `python -I tools/surface-check.py <REDbridge.exe> "<game folder>" <a new scratch folder>` |
 | `tools/cruid-check.py` | A copied entity keeps its instance data's part numbers, CruidDict (#38) | `python -I tools/cruid-check.py <REDbridge.exe> "<game folder>" <a new scratch folder>` |
 

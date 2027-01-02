@@ -1,6 +1,6 @@
 // A stand-in window for tools/window-check.mjs, run by Electron. role owner: a "VS Code" window whose
 // page (the webview) is titled by `page`; role target: a framed "game" window. Commands on stdin,
-// one JSON per line: {move:[x,y]}, {page:"title"}, {quit:true}. Prints {ready, pid} once shown.
+// one JSON per line: {move:[x,y]}, {page:"title"}, {animate:true} (#35), {quit:true}. Prints {ready, pid} once shown.
 const { app, BrowserWindow } = require('electron');
 const role = process.env.RB22_ROLE;
 app.whenReady().then(() => {
@@ -27,6 +27,8 @@ app.whenReady().then(() => {
       if (m.shrink) { win.origSize = win.getContentSize(); win.setContentSize(win.origSize[0] - 20, win.origSize[1] - 15); }
       if (m.unshrink && win.origSize) win.setContentSize(win.origSize[0], win.origSize[1]);
       if (m.page) page(m.page);
+      // #35: a page that changes every frame, since Windows.Graphics.Capture sends a frame only on a change.
+      if (m.animate) win.loadURL('data:text/html,' + encodeURIComponent('<title>rb22-game</title><body style="margin:0;background:#802010"><div style="width:80px;height:80px;background:gold;animation:a 1s linear infinite alternate"></div><style>@keyframes a{to{transform:translateX(600px)}}</style></body>'));
       if (m.quit) app.quit();
       if (m.hang) { const end = Date.now() + m.hang; while (Date.now() < end) { /* the main thread stops answering */ } }
     }

@@ -61,7 +61,7 @@ var api = new BridgeApi(host);
 // Each request on a thread with a large stack: deep files overflowed a pool thread's (#28).
 using var rpc = new JsonRpc(handler, api) { SynchronizationContext = new BigStackContext() };
 host.Rpc = rpc;
-AppDomain.CurrentDomain.ProcessExit += (_, _) => api.UndockForExit(); // never leave the game owned or clipped
+AppDomain.CurrentDomain.ProcessExit += (_, _) => { api.StopCaptureForExit(); api.UndockForExit(); }; // never leave the game owned or clipped
 rpc.StartListening();
 host.Log.Info("Listening on stdio");
 try
@@ -72,6 +72,7 @@ catch (Exception e)
 {
     host.Log.Warning($"Connection ended: {e.Message}");
 }
+api.StopCaptureForExit();
 api.UndockForExit();
 host.Log.Info("Client disconnected, exiting");
 return 0;

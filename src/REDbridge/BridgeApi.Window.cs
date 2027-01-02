@@ -320,6 +320,9 @@ public sealed partial class BridgeApi
 
         public IntPtr Game => _game;
 
+        /// <summary>Whether the window's region is set, so part of it is cut (#35's pictures say so).</summary>
+        public bool Cut => _region is not null;
+
         public WinRect? Before
         {
             get

@@ -14,11 +14,16 @@ How to keep it:
 
 ### New
 
+- `window.capture` sends live JPEG pictures of a window, the game's by default, as `window.picture` notifications (`seq`, `width`, `height`, the window's own size, `cut` while `window.dock`'s region is set, `minimized`, and the JPEG in base64), at most `fps` a second (30 by default), at most `maxWidth` wide, at JPEG `quality` 0.8, with no cursor and, on Windows 11, no yellow border; `window.captureStop` stops them and `window.captureEnded { reason }` says when they end (issue #35: https://github.com/Edgemodders/REDbridge/issues/35, for EDGEfactory's Game block). Through Windows.Graphics.Capture; no input, no change to the window, nothing on disk. Behind `--windows`, like the other window methods. Checked with `tools/capture-check.mjs` against an Electron stand-in; not yet tried with the game. Written from the findings of EDGEfactory's trial (MIT).
 - `window.dock` puts the docked window in front of its owner without taking the focus, so a game that ran behind VS Code no longer leaves the tab black, and `window.undock` puts it back where it was before docking, at its size too unless its client size changed while docked (issue #37: https://github.com/Edgemodders/REDbridge/issues/37, from REDcode). The answer's `before` is the place kept and `restored` says what was put back; `place` on `window.dock` carries a place over from a REDbridge that stopped while docked. A dock over a dock keeps the first one's place. Checked with `tools/window-check.mjs` against Electron stand-ins.
 
 ### Fixed
 
 - A copied entity keeps its instance data's part numbers (issue #38: https://github.com/Edgemodders/REDbridge/issues/38, from REDcode). `sector.build` gave every part of a copy a new random number, and the game, which matches each part to a component of the entity's template by that number, then ignored what the sector said of them: a light's strength and colour, a mesh's look, the ad on a screen. WolvenKit's copy of the instance data leaves the numbers behind; REDbridge now puts them back.
+
+### Other
+
+- REDbridge is built for Windows' own target (`net10.0-windows10.0.22000.0`, running on Windows 10 1809 and later), which `window.capture` needs. The build folder stays `bin\Release\net10.0`, and the download is about 25 MB larger (Windows' API projections).
 
 ## 0.26.0 (2026-12-31)
 
